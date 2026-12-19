@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { MantineProvider, createTheme } from "@mantine/core";
 import { cormorant } from "@/lib/fonts";
 
-import "@mantine/core/styles.css";
+import "@mantine/core/styles.layer.css";
 import "./globals.css";
 
 const geistSans = Geist({
