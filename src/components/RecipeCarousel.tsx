@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Carousel } from "@mantine/carousel";
 import { Title } from "@mantine/core";
-import "@mantine/carousel/styles.css";
+import "@mantine/carousel/styles.layer.css";
 import FullRecipeModal from "./FullRecipeModal";
 import RecipeCard from "./RecipeCard";
 import RecipeModal from "./RecipeModal";
