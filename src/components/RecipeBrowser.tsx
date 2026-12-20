@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe browser.
- * Organizes recipes into sections and handles recipe searches.
+ * Organizes local and external recipes into sections and handles recipe searches.
  */
 
 "use client";
@@ -22,6 +22,12 @@ interface RecipeBrowserProps {
 
 type View = "menu" | "gallery";
 
+/**
+ * Displays recipe sections and handles recipe browsing and searching.
+ *
+ * @param props - The available recipes and sign-in information.
+ * @returns The recipe browser.
+ */
 export default function RecipeBrowser({
   recipes,
   myRecipes,
@@ -52,11 +58,16 @@ export default function RecipeBrowser({
     const cuisineMatches =
       recipe.cuisine?.toLowerCase().includes(normalizedSearch) ?? false;
 
+    const categoryMatches =
+      recipe.category?.toLowerCase().includes(normalizedSearch) ?? false;
+
     const ingredientMatches = recipe.recipe_ingredients.some((ingredient) =>
       ingredient.name.toLowerCase().includes(normalizedSearch),
     );
 
-    return titleMatches || cuisineMatches || ingredientMatches;
+    return (
+      titleMatches || cuisineMatches || categoryMatches || ingredientMatches
+    );
   });
 
   const italianRecipes = recipes.filter(
@@ -68,8 +79,10 @@ export default function RecipeBrowser({
       recipe.cook_time_minutes !== null && recipe.cook_time_minutes <= 30,
   );
 
-  const vegetarianRecipes = recipes.filter((recipe) =>
-    recipe.dietary_tags?.includes("vegetarian"),
+  const vegetarianRecipes = recipes.filter(
+    (recipe) =>
+      recipe.dietary_tags?.includes("vegetarian") ||
+      recipe.category === "Vegetarian",
   );
 
   const sections = [
@@ -81,10 +94,15 @@ export default function RecipeBrowser({
     { id: "vegetarian", title: "Vegetarian", recipes: vegetarianRecipes },
   ];
 
-  const changeGlobalView = (view: View) => {
+  /**
+   * Changes the view for all recipe sections.
+   *
+   * @param view - The selected menu or gallery view.
+   */
+  function changeGlobalView(view: View) {
     setGlobalView(view);
     setViewOverrides({});
-  };
+  }
 
   return (
     <main

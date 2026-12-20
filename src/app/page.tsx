@@ -1,9 +1,10 @@
 /**
  * À La Carte's homepage.
- * Loads public recipes and recipes created by the signed-in user.
+ * Loads public recipes, external recipes, and recipes created by the signed-in user.
  */
 
 import RecipeBrowser from "@/components/RecipeBrowser";
+import { loadExternalRecipes } from "@/lib/recipes/externalRecipes";
 import type { LocalRecipeSummary } from "@/lib/recipes/types";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,23 +16,28 @@ import { createClient } from "@/lib/supabase/server";
 export default async function HomePage() {
   const supabase = await createClient();
 
-  const { data: recipes, error } = await supabase
-    .from("recipes")
-    .select(
-      `
-        id,
-        title,
-        image_url,
-        cuisine,
-        cook_time_minutes,
-        dietary_tags,
-        recipe_ingredients (
-          name
-        )
-      `,
-    )
-    .eq("is_public", true)
-    .order("created_at", { ascending: false });
+  const [publicRecipesResult, externalRecipesResult] = await Promise.all([
+    supabase
+      .from("recipes")
+      .select(
+        `
+            id,
+            title,
+            image_url,
+            cuisine,
+            cook_time_minutes,
+            dietary_tags,
+            recipe_ingredients (
+              name
+            )
+          `,
+      )
+      .eq("is_public", true)
+      .order("created_at", { ascending: false }),
+    loadExternalRecipes(),
+  ]);
+
+  const { data: recipes, error } = publicRecipesResult;
 
   if (error) {
     return <p>Error loading recipes: {error.message}</p>;
@@ -47,7 +53,6 @@ export default async function HomePage() {
   }
 
   let myRecipes: LocalRecipeSummary[] = [];
-
   let myRecipesLoadError = false;
 
   if (user) {
@@ -86,9 +91,11 @@ export default async function HomePage() {
     source: "local",
   }));
 
+  const allRecipes = [...publicRecipes, ...externalRecipesResult.recipes];
+
   return (
     <RecipeBrowser
-      recipes={publicRecipes}
+      recipes={allRecipes}
       myRecipes={myRecipes}
       isSignedIn={!!user}
       myRecipesLoadError={myRecipesLoadError}
