@@ -1,6 +1,10 @@
+/**
+ * À La Carte's recipe menu.
+ * Displays recipe sections and allows users to browse and open recipes.
+ */
+
 "use client";
 
-import { useState } from "react";
 import {
   ActionIcon,
   Box,
@@ -17,42 +21,26 @@ import {
   IconList,
   IconPhoto,
 } from "@tabler/icons-react";
-import FullRecipeModal from "./FullRecipeModal";
-import RecipeModal from "./RecipeModal";
-import RecipeCarousel from "./RecipeCarousel";
-import classes from "./RecipeMenu.module.css";
+import { Cormorant_Garamond, Great_Vibes } from "next/font/google";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { getRecipeImage } from "@/lib/recipes/images";
+import type { RecipeSummary } from "@/lib/recipes/types";
+
 import Footer from "./Footer";
-import { Great_Vibes, Cormorant_Garamond } from "next/font/google";
+import FullRecipeModal from "./FullRecipeModal";
+import RecipeCarousel from "./RecipeCarousel";
+import RecipeModal from "./RecipeModal";
+import classes from "./RecipeMenu.module.css";
 
-const greatVibes = Great_Vibes({
-  subsets: ["latin"],
-  weight: "400",
-  display: "swap",
-});
-
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: "400",
-  display: "swap",
-});
-
-interface Recipe {
-  id: string;
-  title: string;
-  image_url: string;
-  cuisine: string | null;
-  cook_time_minutes: number | null;
-  dietary_tags: string[] | null;
-  estimated_cost?: number | null;
-}
+type View = "menu" | "gallery";
 
 interface RecipeSection {
   id: string;
   title: string;
-  recipes: Recipe[];
+  recipes: RecipeSummary[];
 }
-
-type View = "menu" | "gallery";
 
 interface RecipeMenuProps {
   sections: RecipeSection[];
@@ -60,63 +48,94 @@ interface RecipeMenuProps {
   viewOverrides: Record<string, View>;
   onGlobalViewChange: (view: View) => void;
   onSectionViewChange: (id: string, view: View) => void;
-  navigation: React.ReactNode;
+  navigation: ReactNode;
   searchQuery: string;
-  searchResults: Recipe[];
+  searchResults: RecipeSummary[];
 }
 
 const RECIPES_PER_PAGE = 5;
 
-function formatEstimatedCost(cost: number | null | undefined) {
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+});
+
+const greatVibes = Great_Vibes({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+});
+
+/**
+ * Formats the estimated recipe cost for the menu.
+ *
+ * @param cost - The estimated recipe cost.
+ * @returns The formatted cost or a dash if unavailable.
+ */
+function formatEstimatedCost(cost: number | null | undefined): string {
   return cost == null ? "—" : `$${Math.round(cost)}`;
 }
 
+/**
+ * Displays recipes in menu or gallery view.
+ *
+ * @param props - Recipes, view settings, and search results.
+ * @returns The recipe menu.
+ */
 export default function RecipeMenu({
   sections,
   globalView,
   viewOverrides,
-  onGlobalViewChange,
   onSectionViewChange,
   navigation,
   searchQuery,
   searchResults,
 }: RecipeMenuProps) {
   const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
-  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
+    null,
+  );
   const [recipeView, setRecipeView] = useState<"closed" | "preview" | "full">(
     "closed",
   );
 
-  const openRecipe = (recipe: Recipe) => {
+  /**
+   * Opens the selected recipe preview.
+   *
+   * @param recipe - The selected recipe.
+   */
+  function openRecipe(recipe: RecipeSummary) {
     setSelectedRecipe(recipe);
     setRecipeView("preview");
-  };
+  }
 
-  const closeRecipe = () => {
+  /**
+   * Closes the selected recipe.
+   */
+  function closeRecipe() {
     setRecipeView("closed");
-  };
+  }
 
-  const viewFullRecipe = () => {
+  /**
+   * Opens the full recipe.
+   */
+  function viewFullRecipe() {
     setRecipeView("full");
-  };
+  }
 
-  // Keep the global view handler available for the existing prop contract.
-  void onGlobalViewChange;
-
-  const changePage = (sectionId: string, nextPage: number) => {
+  /**
+   * Changes the page of a recipe section.
+   *
+   * @param sectionId - The recipe section ID.
+   * @param nextPage - The page to display.
+   */
+  function changePage(sectionId: string, nextPage: number) {
     setSectionPages((previous) => ({
       ...previous,
       [sectionId]: nextPage,
     }));
-  };
-
-  const getRecipeImage = (recipe: Recipe) => {
-    if (recipe.image_url?.startsWith("https://")) {
-      return recipe.image_url;
-    }
-
-    return recipe.image_url ? `/api/recipes/${recipe.id}/image` : "";
-  };
+  }
 
   return (
     <Box className={classes.menu}>
@@ -259,7 +278,7 @@ export default function RecipeMenu({
                         <Stack gap={2} className={classes.recipeList}>
                           {visibleRecipes.map((recipe) => (
                             <button
-                              key={recipe.id}
+                              key={`${recipe.source}:${recipe.id}`}
                               type="button"
                               className={classes.recipeRow}
                               onClick={() => openRecipe(recipe)}
@@ -329,13 +348,14 @@ export default function RecipeMenu({
             })}
           </>
         )}
+
         <Footer />
       </Stack>
 
       {selectedRecipe && (
         <>
           <RecipeModal
-            key={selectedRecipe.id}
+            key={`${selectedRecipe.source}:${selectedRecipe.id}`}
             opened={recipeView === "preview"}
             onClose={closeRecipe}
             onViewRecipe={viewFullRecipe}

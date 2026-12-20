@@ -1,27 +1,21 @@
+/**
+ * À La Carte's recipe browser.
+ * Organizes recipes into sections and handles recipe searches.
+ */
+
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import CreateRecipeModal from "@/components/CreateRecipeModal";
 import Navbar from "@/components/Navbar";
 import RecipeMenu from "@/components/RecipeMenu";
-import { useRouter } from "next/navigation";
-import CreateRecipeModal from "@/components/CreateRecipeModal";
-
-interface Recipe {
-  id: string;
-  title: string;
-  image_url: string;
-  cuisine: string | null;
-  cook_time_minutes: number | null;
-  dietary_tags: string[] | null;
-  recipe_ingredients: {
-    name: string;
-  }[];
-}
+import type { RecipeSummary } from "@/lib/recipes/types";
 
 interface RecipeBrowserProps {
-  recipes: Recipe[];
-  myRecipes: Recipe[];
+  recipes: RecipeSummary[];
+  myRecipes: RecipeSummary[];
   isSignedIn: boolean;
   myRecipesLoadError: boolean;
 }
@@ -45,7 +39,10 @@ export default function RecipeBrowser({
 
   const searchableRecipes = [
     ...new Map(
-      [...recipes, ...myRecipes].map((recipe) => [recipe.id, recipe]),
+      [...recipes, ...myRecipes].map((recipe) => [
+        `${recipe.source}:${recipe.id}`,
+        recipe,
+      ]),
     ).values(),
   ];
 

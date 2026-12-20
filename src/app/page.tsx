@@ -1,6 +1,17 @@
-import { createClient } from "@/lib/supabase/server";
-import RecipeBrowser from "@/components/RecipeBrowser";
+/**
+ * À La Carte's homepage.
+ * Loads public recipes and recipes created by the signed-in user.
+ */
 
+import RecipeBrowser from "@/components/RecipeBrowser";
+import type { LocalRecipeSummary } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/server";
+
+/**
+ * Loads recipes and displays the homepage.
+ *
+ * @returns The homepage with available recipes.
+ */
 export default async function HomePage() {
   const supabase = await createClient();
 
@@ -35,7 +46,7 @@ export default async function HomePage() {
     console.error("Error checking authentication:", authError);
   }
 
-  let myRecipes: typeof recipes = [];
+  let myRecipes: LocalRecipeSummary[] = [];
 
   let myRecipesLoadError = false;
 
@@ -63,13 +74,21 @@ export default async function HomePage() {
 
       myRecipesLoadError = true;
     } else {
-      myRecipes = data ?? [];
+      myRecipes = (data ?? []).map((recipe) => ({
+        ...recipe,
+        source: "local",
+      }));
     }
   }
 
+  const publicRecipes: LocalRecipeSummary[] = (recipes ?? []).map((recipe) => ({
+    ...recipe,
+    source: "local",
+  }));
+
   return (
     <RecipeBrowser
-      recipes={recipes ?? []}
+      recipes={publicRecipes}
       myRecipes={myRecipes}
       isSignedIn={!!user}
       myRecipesLoadError={myRecipesLoadError}
