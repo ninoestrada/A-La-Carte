@@ -1,6 +1,6 @@
 /**
- * Sets up shared tools for testing À La Carte.
- * Cleans up rendered components after each test.
+ * À La Carte's shared testing setup.
+ * Prepares testing tools and cleans up components after each test.
  */
 
 import "@testing-library/jest-dom/vitest";
