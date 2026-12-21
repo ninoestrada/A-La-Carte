@@ -18,17 +18,21 @@ export function formatRecipeInstructions(
 
   const text = instructions.trim().replace(/\r\n|\r/g, "\n");
 
-  const stepPattern = /(?:^|\s+)((?:step\s+)?\d+|[A-Z])[.):]\s+/gi;
+  const stepPattern =
+    /(?:^|\s+)((?:step\s+)?\d+|[A-Z])[.):]\s+|(?:^|\n)[ \t]*(step[ \t]+\d+)[ \t]*\n/gi;
+
   const matches = [...text.matchAll(stepPattern)];
 
   if (matches.length > 1 && matches[0].index === 0) {
-    const numberedSteps = /^\d+$/.test(matches[0][1].replace(/^step\s+/i, ""));
+    const firstLabel = matches[0][1] ?? matches[0][2];
+
+    const numberedSteps = /^\d+$/.test(firstLabel.replace(/^step\s+/i, ""));
 
     const stepMatches: RegExpMatchArray[] = [];
     let expectedStep = 1;
 
     for (const match of matches) {
-      const label = match[1].replace(/^step\s+/i, "");
+      const label = (match[1] ?? match[2]).replace(/^step\s+/i, "");
 
       const expectedLabel = numberedSteps
         ? String(expectedStep)
@@ -57,6 +61,7 @@ export function formatRecipeInstructions(
     .map((step) =>
       step
         .trim()
+        .replace(/^step\s+\d+$/i, "")
         .replace(/^(?:(?:step\s+)?\d+|[A-Z])[.):]\s+/i, "")
         .trim(),
     )

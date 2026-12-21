@@ -36,6 +36,18 @@ describe("formatRecipeInstructions", () => {
     ]);
   });
 
+  it("removes step labels on separate lines and keeps their instructions together", () => {
+    const instructions =
+      "step 1\r\nHeat the oil. Add the onions.\r\n\r\nstep 2\r\nAdd the peppers.\r\n\r\nstep 3\r\nMix in the herbs. Stir in the tomatoes.\r\n\r\nstep 4\r\nCrack the eggs over the vegetables.";
+
+    expect(formatRecipeInstructions(instructions)).toEqual([
+      "Heat the oil. Add the onions.",
+      "Add the peppers.",
+      "Mix in the herbs. Stir in the tomatoes.",
+      "Crack the eggs over the vegetables.",
+    ]);
+  });
+
   it("separates instructions written as one paragraph", () => {
     const instructions =
       "Slice the potatoes. Boil until firm. Drain and serve.";
@@ -67,15 +79,15 @@ describe("formatRecipeInstructions", () => {
       "Cook for 5-8 minutes.",
     ]);
   });
-});
 
-it("preserves serving sizes and measurements within numbered steps", () => {
-  const instructions =
-    "1. To serve 4: use 800g of potatoes. 2. Add 1.5 cups of water. 3. Cook for 5-8 minutes.";
+  it("preserves serving sizes and measurements within numbered steps", () => {
+    const instructions =
+      "1. To serve 4: use 800g of potatoes. 2. Add 1.5 cups of water. 3. Cook for 5-8 minutes.";
 
-  expect(formatRecipeInstructions(instructions)).toEqual([
-    "To serve 4: use 800g of potatoes.",
-    "Add 1.5 cups of water.",
-    "Cook for 5-8 minutes.",
-  ]);
+    expect(formatRecipeInstructions(instructions)).toEqual([
+      "To serve 4: use 800g of potatoes.",
+      "Add 1.5 cups of water.",
+      "Cook for 5-8 minutes.",
+    ]);
+  });
 });
