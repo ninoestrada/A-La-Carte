@@ -29,13 +29,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { cormorant } from "@/lib/fonts";
 import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
-import type { RecipeSource } from "@/lib/recipes/types";
+import { getRecipeDisplayTags } from "@/lib/recipes/getRecipeDisplayTags";
+import type { ExternalRecipeDetails, RecipeSource } from "@/lib/recipes/types";
 import { createClient } from "@/lib/supabase/client";
 
 import { IngredientIllustration } from "./IngredientIllustration";
 import classes from "./RecipeModal.module.css";
-
-const supabase = createClient();
 
 interface Ingredient {
   id: string;
@@ -53,12 +52,15 @@ interface RecipeModalProps {
   title: string;
   image: string;
   cuisine: string | null;
+  category?: string | null;
   cookTime: number | null;
   dietaryTags: string[] | null;
   onViewRecipe?: () => void;
 }
 
 type Reaction = "dislike" | "like" | "love" | null;
+
+const supabase = createClient();
 
 /**
  * Displays a recipe preview with its ingredients and available actions.
@@ -76,15 +78,34 @@ export default function RecipeModal({
   title,
   image,
   cuisine,
+  category,
   cookTime,
   dietaryTags,
 }: RecipeModalProps) {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [externalRecipe, setExternalRecipe] =
+    useState<ExternalRecipeDetails | null>(null);
   const [ingredientsLoading, setIngredientsLoading] = useState(false);
   const [ingredientsError, setIngredientsError] = useState(false);
   const [reaction, setReaction] = useState<Reaction>(null);
   const [reactionOpened, setReactionOpened] = useState(false);
   const reactionCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadedExternalRecipe =
+    source === "themealdb" && externalRecipe?.id === id ? externalRecipe : null;
+
+  const recipeCuisine = loadedExternalRecipe?.cuisine ?? cuisine;
+
+  const recipeCategory = loadedExternalRecipe?.category ?? category;
+
+  const recipeDietaryTags = loadedExternalRecipe
+    ? loadedExternalRecipe.dietary_tags
+    : dietaryTags;
+
+  const recipeDisplayTags = getRecipeDisplayTags(
+    recipeCategory,
+    recipeDietaryTags,
+  );
 
   /**
    * Keeps the recipe's dislike, like, and love options open.
@@ -122,10 +143,11 @@ export default function RecipeModal({
     const controller = new AbortController();
 
     /**
-     * Loads ingredients from the selected recipe's source.
+     * Loads ingredients and available recipe information.
      */
     async function loadIngredients() {
       setIngredients([]);
+      setExternalRecipe(null);
       setIngredientsLoading(true);
       setIngredientsError(false);
 
@@ -134,6 +156,8 @@ export default function RecipeModal({
           const recipe = await fetchExternalRecipe(id, controller.signal);
 
           if (cancelled) return;
+
+          setExternalRecipe(recipe);
 
           setIngredients(
             recipe.recipe_ingredients.map((ingredient, index) => ({
@@ -340,13 +364,15 @@ export default function RecipeModal({
 
       <Box className={classes.recipeDetails}>
         <Group gap="sm" wrap="wrap">
-          {cuisine && <Text className={classes.recipeMetadata}>{cuisine}</Text>}
+          {recipeCuisine && (
+            <Text className={classes.recipeMetadata}>{recipeCuisine}</Text>
+          )}
 
           {cookTime !== null && (
             <Text className={classes.recipeMetadata}>{cookTime} min</Text>
           )}
 
-          {dietaryTags?.map((tag) => (
+          {recipeDisplayTags.map((tag) => (
             <Text key={tag} className={classes.recipeMetadata}>
               {tag}
             </Text>

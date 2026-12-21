@@ -81,8 +81,8 @@ export default function RecipeBrowser({
 
   const vegetarianRecipes = recipes.filter(
     (recipe) =>
-      recipe.dietary_tags?.includes("vegetarian") ||
-      recipe.category === "Vegetarian",
+      recipe.dietary_tags?.some((tag) => tag.toLowerCase() === "vegetarian") ||
+      recipe.category?.toLowerCase() === "vegetarian",
   );
 
   const sections = [

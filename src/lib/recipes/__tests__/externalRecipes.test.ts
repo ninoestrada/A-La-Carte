@@ -33,6 +33,7 @@ const vegetarianRecipe: ExternalRecipeSummary = {
   ...italianRecipe,
   cuisine: null,
   category: "Vegetarian",
+  dietary_tags: ["Vegetarian"],
 };
 
 const anotherVegetarianRecipe: ExternalRecipeSummary = {
@@ -72,6 +73,7 @@ describe("loadExternalRecipes", () => {
         {
           ...italianRecipe,
           category: "Vegetarian",
+          dietary_tags: ["Vegetarian"],
         },
         anotherVegetarianRecipe,
       ],

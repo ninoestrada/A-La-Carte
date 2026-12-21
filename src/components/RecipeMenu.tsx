@@ -364,6 +364,7 @@ export default function RecipeMenu({
             title={selectedRecipe.title}
             image={getRecipeImage(selectedRecipe)}
             cuisine={selectedRecipe.cuisine}
+            category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
             dietaryTags={selectedRecipe.dietary_tags}
           />
@@ -377,6 +378,7 @@ export default function RecipeMenu({
             title={selectedRecipe.title}
             image={getRecipeImage(selectedRecipe)}
             cuisine={selectedRecipe.cuisine}
+            category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
             dietaryTags={selectedRecipe.dietary_tags}
           />

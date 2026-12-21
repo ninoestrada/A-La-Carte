@@ -17,11 +17,11 @@ const MealSummarySchema = z.object({
   idMeal: z.string().trim().min(1),
   strMeal: z.string().trim().min(1),
   strMealThumb: z.string().nullish(),
+  strArea: z.string().nullish(),
+  strCategory: z.string().nullish(),
 });
 
 const MealSchema = MealSummarySchema.extend({
-  strArea: z.string().nullish(),
-  strCategory: z.string().nullish(),
   strInstructions: z.string().nullish(),
   strYoutube: z.string().nullish(),
   strSource: z.string().nullish(),
@@ -50,6 +50,23 @@ const MAX_INGREDIENTS = 20;
  */
 function cleanText(value: unknown): string | null {
   return typeof value === "string" ? value.trim() || null : null;
+}
+
+/**
+ * Gets dietary tags from TheMealDB's recipe category.
+ *
+ * @param category - The recipe category.
+ * @returns The available dietary tags or null.
+ */
+function getDietaryTags(category: string | null): string[] | null {
+  switch (category?.toLowerCase()) {
+    case "vegetarian":
+      return ["Vegetarian"];
+    case "vegan":
+      return ["Vegan"];
+    default:
+      return null;
+  }
 }
 
 /**
@@ -91,15 +108,18 @@ function convertMealSummary(
   cuisine: string | null = null,
   category: string | null = null,
 ): ExternalRecipeSummary {
+  const recipeCuisine = cleanText(meal.strArea) ?? cleanText(cuisine);
+  const recipeCategory = cleanText(meal.strCategory) ?? cleanText(category);
+
   return {
     id: meal.idMeal,
     source: "themealdb",
     title: meal.strMeal,
     image_url: cleanText(meal.strMealThumb) ?? "",
-    cuisine: cleanText(cuisine),
-    category: cleanText(category),
+    cuisine: recipeCuisine,
+    category: recipeCategory,
     cook_time_minutes: null,
-    dietary_tags: null,
+    dietary_tags: getDietaryTags(recipeCategory),
     estimated_cost: null,
     recipe_ingredients: [],
   };

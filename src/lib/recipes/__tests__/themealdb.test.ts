@@ -85,7 +85,7 @@ describe("TheMealDB recipe retrieval", () => {
         cuisine: "Italian",
         category: "Vegetarian",
         cook_time_minutes: null,
-        dietary_tags: null,
+        dietary_tags: ["Vegetarian"],
         estimated_cost: null,
         recipe_ingredients: [
           { name: "Penne Rigate", quantity: "1 pound" },
@@ -118,13 +118,23 @@ describe("TheMealDB recipe retrieval", () => {
         source: "themealdb",
         cuisine: "Italian",
         category: null,
+        dietary_tags: null,
         recipe_ingredients: [],
       }),
     ]);
   });
 
-  it("retrieves recipes by category", async () => {
-    fetchMock.mockResolvedValue(createResponse({ meals: [mealSummary] }));
+  it("retrieves recipes by category and preserves available cuisine and dietary information", async () => {
+    fetchMock.mockResolvedValue(
+      createResponse({
+        meals: [
+          {
+            ...mealSummary,
+            strArea: "Italian",
+          },
+        ],
+      }),
+    );
 
     const recipes = await getMealsByCategory("Vegetarian");
 
@@ -139,11 +149,28 @@ describe("TheMealDB recipe retrieval", () => {
       expect.objectContaining({
         id: "52771",
         source: "themealdb",
-        cuisine: null,
+        cuisine: "Italian",
         category: "Vegetarian",
-        dietary_tags: null,
+        dietary_tags: ["Vegetarian"],
       }),
     ]);
+  });
+
+  it("preserves the Vegan dietary tag", async () => {
+    fetchMock.mockResolvedValue(
+      createResponse({
+        meals: [
+          {
+            ...meal,
+            strCategory: "Vegan",
+          },
+        ],
+      }),
+    );
+
+    const recipe = await getMealById("52771");
+
+    expect(recipe?.dietary_tags).toEqual(["Vegan"]);
   });
 
   it("retrieves a recipe by ID and handles missing information", async () => {

@@ -34,6 +34,7 @@ function combineExternalRecipes(
         image_url: existingRecipe.image_url || recipe.image_url,
         cuisine: existingRecipe.cuisine ?? recipe.cuisine,
         category: existingRecipe.category ?? recipe.category,
+        dietary_tags: existingRecipe.dietary_tags ?? recipe.dietary_tags,
       });
     } else {
       combinedRecipes.set(key, recipe);

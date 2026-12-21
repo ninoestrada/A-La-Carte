@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { cormorant, greatVibes } from "@/lib/fonts";
 import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
 import { formatRecipeInstructions } from "@/lib/recipes/formatRecipeInstructions";
+import { getRecipeDisplayTags } from "@/lib/recipes/getRecipeDisplayTags";
 import type { RecipeSource } from "@/lib/recipes/types";
 import { createClient } from "@/lib/supabase/client";
 
@@ -40,6 +41,7 @@ interface FullRecipeModalProps {
   title: string;
   image: string;
   cuisine: string | null;
+  category?: string | null;
   cookTime: number | null;
   dietaryTags: string[] | null;
 }
@@ -49,6 +51,9 @@ interface RecipeDetails {
   source: RecipeSource;
   ingredients: Ingredient[];
   instructions: Instruction[];
+  cuisine?: string | null;
+  category?: string | null;
+  dietaryTags?: string[] | null;
   loadError: boolean;
 }
 
@@ -68,6 +73,7 @@ export default function FullRecipeModal({
   title,
   image,
   cuisine,
+  category,
   cookTime,
   dietaryTags,
 }: FullRecipeModalProps) {
@@ -78,6 +84,22 @@ export default function FullRecipeModal({
   const ingredients = !loading ? details.ingredients : [];
   const instructions = !loading ? details.instructions : [];
 
+  const recipeCuisine =
+    !loading && !loadError ? (details.cuisine ?? cuisine) : cuisine;
+
+  const recipeCategory =
+    !loading && !loadError ? (details.category ?? category) : category;
+
+  const recipeDietaryTags =
+    !loading && !loadError && details.dietaryTags !== undefined
+      ? details.dietaryTags
+      : dietaryTags;
+
+  const recipeDisplayTags = getRecipeDisplayTags(
+    recipeCategory,
+    recipeDietaryTags,
+  );
+
   useEffect(() => {
     if (!opened) return;
 
@@ -85,7 +107,7 @@ export default function FullRecipeModal({
     const controller = new AbortController();
 
     /**
-     * Loads ingredients and cooking instructions from the selected recipe's source.
+     * Loads recipe information, ingredients, and cooking instructions.
      */
     async function loadRecipe() {
       try {
@@ -110,6 +132,9 @@ export default function FullRecipeModal({
                 instruction,
               }),
             ),
+            cuisine: recipe.cuisine,
+            category: recipe.category,
+            dietaryTags: recipe.dietary_tags,
             loadError: false,
           });
 
@@ -221,8 +246,8 @@ export default function FullRecipeModal({
             </h1>
 
             <Group justify="center" gap="md" className={classes.metadata}>
-              {cuisine && (
-                <Text className={cormorant.className}>{cuisine}</Text>
+              {recipeCuisine && (
+                <Text className={cormorant.className}>{recipeCuisine}</Text>
               )}
 
               {cookTime !== null && (
@@ -230,9 +255,9 @@ export default function FullRecipeModal({
               )}
             </Group>
 
-            {dietaryTags && dietaryTags.length > 0 && (
+            {recipeDisplayTags.length > 0 && (
               <Group justify="center" gap="xs" mt="sm">
-                {dietaryTags.map((tag) => (
+                {recipeDisplayTags.map((tag) => (
                   <span key={tag} className={classes.dietaryTag}>
                     {tag}
                   </span>
