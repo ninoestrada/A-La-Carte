@@ -365,6 +365,25 @@ export default function FullRecipeModal({
 
           <Divider className={classes.divider} />
 
+          {source === "themealdb" && (
+            <Text
+              size="sm"
+              c="dimmed"
+              ta="center"
+              className={cormorant.className}
+            >
+              Recipe provided by{" "}
+              <a
+                href="https://www.themealdb.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "inherit" }}
+              >
+                TheMealDB
+              </a>
+            </Text>
+          )}
+
           <Footer />
         </Stack>
       </main>

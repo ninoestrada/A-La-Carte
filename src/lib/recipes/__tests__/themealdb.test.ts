@@ -1,12 +1,13 @@
 /**
  * À La Carte's TheMealDB tests.
- * Verifies recipe retrieval, conversion, and error handling.
+ * Checks that recipe information loads and is handled correctly.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   getMealById,
+  getMealCategories,
   getMealsByCategory,
   getMealsByCuisine,
   searchMeals,
@@ -40,10 +41,10 @@ const meal = {
 const fetchMock = vi.fn<typeof fetch>();
 
 /**
- * Creates a response containing JSON.
+ * Creates a sample response from TheMealDB.
  *
  * @param data - The information to return.
- * @returns The simulated API response.
+ * @returns The response used in the test.
  */
 function createResponse(data: unknown): Response {
   return Response.json(data);
@@ -52,6 +53,7 @@ function createResponse(data: unknown): Response {
 beforeEach(() => {
   vi.stubEnv("THEMEALDB_API_KEY", "test-key");
   vi.stubGlobal("fetch", fetchMock);
+
   fetchMock.mockReset();
 });
 
@@ -100,6 +102,27 @@ describe("TheMealDB recipe retrieval", () => {
     ]);
   });
 
+  it("retrieves all available recipe categories", async () => {
+    fetchMock.mockResolvedValue(
+      createResponse({
+        meals: [
+          { strCategory: "Chicken" },
+          { strCategory: "Seafood" },
+          { strCategory: "Vegetarian" },
+        ],
+      }),
+    );
+
+    const categories = await getMealCategories();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL("https://www.themealdb.com/api/json/v1/test-key/list.php?c=list"),
+      expect.any(Object),
+    );
+
+    expect(categories).toEqual(["Chicken", "Seafood", "Vegetarian"]);
+  });
+
   it("retrieves recipes by cuisine", async () => {
     fetchMock.mockResolvedValue(createResponse({ meals: [mealSummary] }));
 
@@ -121,6 +144,28 @@ describe("TheMealDB recipe retrieval", () => {
         dietary_tags: null,
         recipe_ingredients: [],
       }),
+    ]);
+  });
+
+  it("uses consistent cuisine names", async () => {
+    fetchMock.mockResolvedValue(
+      createResponse({
+        meals: [
+          { ...meal, strArea: "United States" },
+          { ...meal, strArea: "United Kingdom" },
+          { ...meal, strArea: "Italy" },
+          { ...meal, strArea: "Italian" },
+        ],
+      }),
+    );
+
+    const recipes = await searchMeals("Pasta");
+
+    expect(recipes.map((recipe) => recipe.cuisine)).toEqual([
+      "American",
+      "British",
+      "Italian",
+      "Italian",
     ]);
   });
 

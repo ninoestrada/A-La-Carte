@@ -1,6 +1,6 @@
 /**
  * À La Carte's TheMealDB integration.
- * Retrieves external recipes and converts them into shared recipe types.
+ * Loads recipes and categories from TheMealDB.
  */
 
 import "server-only";
@@ -35,6 +35,16 @@ const MealSummaryResponseSchema = z.object({
   meals: z.array(MealSummarySchema).nullable(),
 });
 
+const MealCategoriesResponseSchema = z.object({
+  meals: z
+    .array(
+      z.object({
+        strCategory: z.string().trim().min(1),
+      }),
+    )
+    .nullable(),
+});
+
 type MealSummary = z.infer<typeof MealSummarySchema>;
 type Meal = z.infer<typeof MealSchema>;
 
@@ -50,6 +60,30 @@ const MAX_INGREDIENTS = 20;
  */
 function cleanText(value: unknown): string | null {
   return typeof value === "string" ? value.trim() || null : null;
+}
+
+/**
+ * Converts country names into consistent cuisine names.
+ *
+ * @param cuisine - The original cuisine name.
+ * @returns The formatted cuisine name.
+ */
+function formatCuisine(cuisine: string | null): string | null {
+  if (!cuisine) {
+    return null;
+  }
+
+  const cuisineNames: Record<string, string> = {
+    france: "French",
+    italy: "Italian",
+    japan: "Japanese",
+    mexico: "Mexican",
+    norway: "Norwegian",
+    "united kingdom": "British",
+    "united states": "American",
+  };
+
+  return cuisineNames[cuisine.toLowerCase()] ?? cuisine;
 }
 
 /**
@@ -70,7 +104,7 @@ function getDietaryTags(category: string | null): string[] | null {
 }
 
 /**
- * Extracts ingredient names and quantities from a recipe.
+ * Gets ingredient names and quantities from a recipe.
  *
  * @param meal - The TheMealDB recipe.
  * @returns The recipe ingredients.
@@ -96,19 +130,21 @@ function getMealIngredients(meal: Meal): ExternalRecipeIngredient[] {
 }
 
 /**
- * Converts a TheMealDB recipe summary into a shared recipe summary.
+ * Prepares a recipe summary for À La Carte.
  *
- * @param meal - The TheMealDB recipe summary.
- * @param cuisine - The recipe cuisine, if known.
- * @param category - The recipe category, if known.
- * @returns The converted recipe summary.
+ * @param meal - The recipe information from TheMealDB.
+ * @param cuisine - The recipe's cuisine, if known.
+ * @param category - The recipe's category, if known.
+ * @returns The recipe summary used by À La Carte.
  */
 function convertMealSummary(
   meal: MealSummary,
   cuisine: string | null = null,
   category: string | null = null,
 ): ExternalRecipeSummary {
-  const recipeCuisine = cleanText(meal.strArea) ?? cleanText(cuisine);
+  const recipeCuisine = formatCuisine(
+    cleanText(meal.strArea) ?? cleanText(cuisine),
+  );
   const recipeCategory = cleanText(meal.strCategory) ?? cleanText(category);
 
   return {
@@ -126,7 +162,7 @@ function convertMealSummary(
 }
 
 /**
- * Converts a full TheMealDB recipe into shared recipe details.
+ * Converts a full TheMealDB recipe into À La Carte's recipe format.
  *
  * @param meal - The TheMealDB recipe.
  * @returns The converted recipe details.
@@ -223,6 +259,21 @@ export async function searchMeals(
 }
 
 /**
+ * Loads all available recipe categories from TheMealDB.
+ *
+ * @returns The available category names.
+ */
+export async function getMealCategories(): Promise<string[]> {
+  const response = await fetchMeals(
+    "list.php",
+    { c: "list" },
+    MealCategoriesResponseSchema,
+  );
+
+  return (response.meals ?? []).map((category) => category.strCategory);
+}
+
+/**
  * Retrieves recipes from a specific cuisine.
  *
  * @param cuisine - The cuisine to search for.
@@ -263,7 +314,7 @@ export async function getMealsByCategory(
 }
 
 /**
- * Retrieves recipes containing a specific ingredient.
+ * Retrieves recipes that contain a specific ingredient.
  *
  * @param ingredient - The ingredient to search for.
  * @returns The matching recipe summaries.

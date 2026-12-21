@@ -36,6 +36,7 @@ export default function RecipeBrowser({
   myRecipesLoadError,
 }: RecipeBrowserProps) {
   const router = useRouter();
+
   const [search, setSearch] = useState("");
   const [searchOpened, setSearchOpened] = useState(false);
   const [createRecipeOpened, setCreateRecipeOpened] = useState(false);
@@ -87,19 +88,46 @@ export default function RecipeBrowser({
   ];
 
   const italianRecipes = recipes.filter(
-    (recipe) => recipe.cuisine === "Italian",
+    (recipe) => recipe.cuisine?.toLowerCase() === "italian",
   );
 
-  const quickRecipes = recipes.filter(
-    (recipe) =>
-      recipe.cook_time_minutes !== null && recipe.cook_time_minutes <= 30,
-  );
+  const quickRecipes = recipes.filter((recipe) => {
+    if (recipe.cook_time_minutes !== null) {
+      return recipe.cook_time_minutes <= 30;
+    }
+
+    if (recipe.source !== "themealdb") {
+      return false;
+    }
+
+    const titleTime = recipe.title.match(/^(\d+)[-\s]+(?:minutes?|mins?)\b/i);
+
+    return titleTime !== null && Number(titleTime[1]) <= 30;
+  });
 
   const vegetarianRecipes = recipes.filter(
     (recipe) =>
       recipe.dietary_tags?.some((tag) => tag.toLowerCase() === "vegetarian") ||
       recipe.category?.toLowerCase() === "vegetarian",
   );
+
+  const categories = [
+    ...new Set(
+      recipes
+        .map((recipe) => recipe.category?.trim())
+        .filter((category): category is string => Boolean(category)),
+    ),
+  ].sort((first, second) => first.localeCompare(second));
+
+  const categorySections = categories
+    .filter((category) => category.toLowerCase() !== "vegetarian")
+    .map((category) => ({
+      id: `category-${category.toLowerCase().replace(/\s+/g, "-")}`,
+      title: category,
+      recipes: recipes.filter(
+        (recipe) => recipe.category?.toLowerCase() === category.toLowerCase(),
+      ),
+    }));
 
   const sections = [
     ...(isSignedIn && !myRecipesLoadError && myRecipes.length > 0
@@ -108,6 +136,7 @@ export default function RecipeBrowser({
     { id: "quick", title: "Quick & Easy", recipes: quickRecipes },
     { id: "italian", title: "Italian", recipes: italianRecipes },
     { id: "vegetarian", title: "Vegetarian", recipes: vegetarianRecipes },
+    ...categorySections,
   ];
 
   /**
@@ -161,6 +190,7 @@ export default function RecipeBrowser({
         searchLoading={searchLoading}
         searchLoadError={searchLoadError}
       />
+
       <CreateRecipeModal
         opened={createRecipeOpened}
         onClose={() => setCreateRecipeOpened(false)}

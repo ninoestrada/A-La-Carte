@@ -5,7 +5,11 @@
 
 import "server-only";
 
-import { getMealsByCategory, getMealsByCuisine } from "./themealdb";
+import {
+  getMealCategories,
+  getMealsByCategory,
+  getMealsByCuisine,
+} from "./themealdb";
 import type { ExternalRecipeSummary } from "./types";
 
 interface ExternalRecipesResult {
@@ -45,24 +49,35 @@ function combineExternalRecipes(
 }
 
 /**
- * Loads external recipes for the homepage.
+ * Loads external recipes from the available recipe categories.
  *
  * @returns The available recipes and whether any requests failed.
  */
 export async function loadExternalRecipes(): Promise<ExternalRecipesResult> {
+  const recipes: ExternalRecipeSummary[] = [];
+
+  let categories = ["Vegetarian"];
+  let loadError = false;
+
+  try {
+    categories = await getMealCategories();
+  } catch (error) {
+    loadError = true;
+
+    console.error("Unable to load recipe categories:", error);
+  }
+
   const results = await Promise.allSettled([
     getMealsByCuisine("Italian"),
-    getMealsByCategory("Vegetarian"),
+    ...categories.map((category) => getMealsByCategory(category)),
   ]);
-
-  const recipes: ExternalRecipeSummary[] = [];
-  let loadError = false;
 
   for (const result of results) {
     if (result.status === "fulfilled") {
       recipes.push(...result.value);
     } else {
       loadError = true;
+
       console.error("Unable to load external recipes:", result.reason);
     }
   }

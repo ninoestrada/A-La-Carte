@@ -428,6 +428,26 @@ export default function RecipeModal({
             </Text>
           )}
         </Stack>
+
+        {source === "themealdb" && (
+          <Text
+            size="sm"
+            c="dimmed"
+            ta="center"
+            mt="xl"
+            className={cormorant.className}
+          >
+            Recipe provided by{" "}
+            <a
+              href="https://www.themealdb.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "inherit" }}
+            >
+              TheMealDB
+            </a>
+          </Text>
+        )}
       </Box>
     </Modal>
   );
