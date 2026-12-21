@@ -51,6 +51,8 @@ interface RecipeMenuProps {
   navigation: ReactNode;
   searchQuery: string;
   searchResults: RecipeSummary[];
+  searchLoading: boolean;
+  searchLoadError: boolean;
 }
 
 const RECIPES_PER_PAGE = 5;
@@ -91,6 +93,8 @@ export default function RecipeMenu({
   navigation,
   searchQuery,
   searchResults,
+  searchLoading,
+  searchLoadError,
 }: RecipeMenuProps) {
   const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
@@ -163,25 +167,47 @@ export default function RecipeMenu({
         <Divider color="#c9b99d" />
 
         {searchQuery ? (
-          searchResults.length > 0 ? (
-            <RecipeCarousel title="Search Results" recipes={searchResults} />
-          ) : (
-            <Box ta="center" py="xl">
-              <Title order={2} fw={400} className={cormorant.className}>
-                No recipes found
-              </Title>
+          <>
+            {searchResults.length > 0 && (
+              <RecipeCarousel title="Search Results" recipes={searchResults} />
+            )}
 
+            {searchLoading ? (
               <Text
-                size="sm"
-                c="dimmed"
-                mt="sm"
+                ta="center"
+                py="xl"
                 className={cormorant.className}
+                role="status"
               >
-                No results for &quot;{searchQuery}&quot;. Try another recipe,
-                ingredient, or cuisine.
+                Searching recipes...
               </Text>
-            </Box>
-          )
+            ) : searchLoadError ? (
+              <Text
+                ta="center"
+                py="xl"
+                className={cormorant.className}
+                role="status"
+              >
+                Unable to search additional recipes. Please try again later.
+              </Text>
+            ) : searchResults.length === 0 ? (
+              <Box ta="center" py="xl">
+                <Title order={2} fw={400} className={cormorant.className}>
+                  No recipes found
+                </Title>
+
+                <Text
+                  size="sm"
+                  c="dimmed"
+                  mt="sm"
+                  className={cormorant.className}
+                >
+                  No results for &quot;{searchQuery}&quot;. Try another recipe,
+                  ingredient, or cuisine.
+                </Text>
+              </Box>
+            ) : null}
+          </>
         ) : (
           <>
             {sections.map((section) => {

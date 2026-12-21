@@ -11,6 +11,7 @@ import { useState } from "react";
 import CreateRecipeModal from "@/components/CreateRecipeModal";
 import Navbar from "@/components/Navbar";
 import RecipeMenu from "@/components/RecipeMenu";
+import { useExternalRecipeSearch } from "@/hooks/useExternalRecipeSearch";
 import type { RecipeSummary } from "@/lib/recipes/types";
 
 interface RecipeBrowserProps {
@@ -43,6 +44,12 @@ export default function RecipeBrowser({
 
   const normalizedSearch = search.trim().toLowerCase();
 
+  const {
+    recipes: externalSearchResults,
+    loading: searchLoading,
+    loadError: searchLoadError,
+  } = useExternalRecipeSearch(search);
+
   const searchableRecipes = [
     ...new Map(
       [...recipes, ...myRecipes].map((recipe) => [
@@ -52,7 +59,7 @@ export default function RecipeBrowser({
     ).values(),
   ];
 
-  const searchResults = searchableRecipes.filter((recipe) => {
+  const matchingRecipes = searchableRecipes.filter((recipe) => {
     const titleMatches = recipe.title.toLowerCase().includes(normalizedSearch);
 
     const cuisineMatches =
@@ -69,6 +76,15 @@ export default function RecipeBrowser({
       titleMatches || cuisineMatches || categoryMatches || ingredientMatches
     );
   });
+
+  const searchResults = [
+    ...new Map(
+      [...matchingRecipes, ...externalSearchResults].map((recipe) => [
+        `${recipe.source}:${recipe.id}`,
+        recipe,
+      ]),
+    ).values(),
+  ];
 
   const italianRecipes = recipes.filter(
     (recipe) => recipe.cuisine === "Italian",
@@ -142,6 +158,8 @@ export default function RecipeBrowser({
         }
         searchQuery={search.trim()}
         searchResults={searchResults}
+        searchLoading={searchLoading}
+        searchLoadError={searchLoadError}
       />
       <CreateRecipeModal
         opened={createRecipeOpened}

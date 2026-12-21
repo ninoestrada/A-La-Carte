@@ -263,6 +263,24 @@ export async function getMealsByCategory(
 }
 
 /**
+ * Retrieves recipes containing a specific ingredient.
+ *
+ * @param ingredient - The ingredient to search for.
+ * @returns The matching recipe summaries.
+ */
+export async function getMealsByIngredient(
+  ingredient: string,
+): Promise<ExternalRecipeSummary[]> {
+  const response = await fetchMeals(
+    "filter.php",
+    { i: ingredient.trim().replace(/\s+/g, "_") },
+    MealSummaryResponseSchema,
+  );
+
+  return (response.meals ?? []).map((meal) => convertMealSummary(meal));
+}
+
+/**
  * Retrieves a recipe by its TheMealDB ID.
  *
  * @param id - The recipe ID.
