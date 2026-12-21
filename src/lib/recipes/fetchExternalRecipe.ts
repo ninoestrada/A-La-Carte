@@ -18,7 +18,10 @@ export async function fetchExternalRecipe(
 ): Promise<ExternalRecipeDetails> {
   const response = await fetch(
     `/api/external-recipes/themealdb/${encodeURIComponent(recipeId)}`,
-    { signal },
+    {
+      signal,
+      cache: "no-store",
+    },
   );
 
   if (!response.ok) {

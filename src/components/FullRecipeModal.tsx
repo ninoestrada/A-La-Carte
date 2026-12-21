@@ -1,11 +1,20 @@
 /**
  * À La Carte's full recipe view.
- * Displays recipe information, ingredients, and cooking instructions.
+ * Displays recipe information, ingredients, cooking instructions, and videos.
  */
 
 "use client";
 
-import { Box, Divider, Group, Loader, Modal, Stack, Text } from "@mantine/core";
+import {
+  AspectRatio,
+  Box,
+  Divider,
+  Group,
+  Loader,
+  Modal,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 
@@ -54,13 +63,51 @@ interface RecipeDetails {
   cuisine?: string | null;
   category?: string | null;
   dietaryTags?: string[] | null;
+  videoUrl?: string | null;
   loadError: boolean;
 }
 
 const supabase = createClient();
 
 /**
- * Displays a recipe with its ingredients and cooking instructions.
+ * Prepares a YouTube video to play within the recipe.
+ *
+ * @param videoUrl - The original YouTube video link.
+ * @returns The video player link or null if unavailable.
+ */
+function getYouTubeEmbedUrl(
+  videoUrl: string | null | undefined,
+): string | null {
+  if (!videoUrl) {
+    return null;
+  }
+
+  try {
+    const url = new URL(videoUrl);
+    let videoId: string | null = null;
+
+    if (
+      url.hostname === "www.youtube.com" ||
+      url.hostname === "youtube.com" ||
+      url.hostname === "m.youtube.com"
+    ) {
+      videoId = url.searchParams.get("v");
+    } else if (url.hostname === "youtu.be") {
+      videoId = url.pathname.slice(1);
+    }
+
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return null;
+    }
+
+    return `https://www.youtube-nocookie.com/embed/${videoId}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Displays a recipe with its ingredients, cooking instructions, and video.
  *
  * @param props - The recipe information and controls for the full recipe view.
  * @returns The full recipe view.
@@ -95,6 +142,10 @@ export default function FullRecipeModal({
       ? details.dietaryTags
       : dietaryTags;
 
+  const videoUrl = !loading && !loadError ? details.videoUrl : null;
+
+  const videoEmbedUrl = getYouTubeEmbedUrl(videoUrl);
+
   const recipeDisplayTags = getRecipeDisplayTags(
     recipeCategory,
     recipeDietaryTags,
@@ -107,7 +158,7 @@ export default function FullRecipeModal({
     const controller = new AbortController();
 
     /**
-     * Loads recipe information, ingredients, and cooking instructions.
+     * Loads recipe information, ingredients, cooking instructions, and videos.
      */
     async function loadRecipe() {
       try {
@@ -135,6 +186,7 @@ export default function FullRecipeModal({
             cuisine: recipe.cuisine,
             category: recipe.category,
             dietaryTags: recipe.dietary_tags,
+            videoUrl: recipe.video_url,
             loadError: false,
           });
 
@@ -360,6 +412,35 @@ export default function FullRecipeModal({
                   </Text>
                 )}
               </section>
+
+              {opened && videoEmbedUrl && (
+                <>
+                  <Divider className={classes.divider} />
+
+                  <section>
+                    <h2
+                      className={`${cormorant.className} ${classes.sectionTitle}`}
+                    >
+                      Video
+                    </h2>
+
+                    <AspectRatio ratio={16 / 9}>
+                      <iframe
+                        src={videoEmbedUrl}
+                        title={`${title} video`}
+                        loading="lazy"
+                        allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        style={{
+                          border: "1px solid #c9b99d",
+                          borderRadius: 3,
+                        }}
+                      />
+                    </AspectRatio>
+                  </section>
+                </>
+              )}
             </>
           )}
 

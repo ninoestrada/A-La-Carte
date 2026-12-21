@@ -52,7 +52,10 @@ describe("fetchExternalRecipe", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/external-recipes/themealdb/52771",
-      { signal: controller.signal },
+      {
+        signal: controller.signal,
+        cache: "no-store",
+      },
     );
   });
 
