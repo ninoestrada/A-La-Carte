@@ -1,6 +1,6 @@
 /**
  * À La Carte's TheMealDB tests.
- * Checks that recipe information loads and is handled correctly.
+ * Checks that recipes, cuisines, and categories load correctly.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
   getMealCategories,
   getMealsByCategory,
   getMealsByCuisine,
+  getMealsByIngredient,
   searchMeals,
 } from "../themealdb";
 
@@ -38,6 +39,22 @@ const meal = {
   strSource: null,
 };
 
+const cuisines = [
+  { strCountry: "Argentina", strArea: "Argentine" },
+  { strCountry: "Brazil", strArea: "Brazilian" },
+  { strCountry: "Colombia", strArea: "Colombian" },
+  { strCountry: "France", strArea: "French" },
+  { strCountry: "Italy", strArea: "Italian" },
+  { strCountry: "Japan", strArea: "Japanese" },
+  { strCountry: "Mexico", strArea: "Mexican" },
+  { strCountry: "Netherlands", strArea: "Dutch" },
+  { strCountry: "Nicaragua", strArea: "Nicaraguan" },
+  { strCountry: "South Korea", strArea: "South Korean" },
+  { strCountry: "United Kingdom", strArea: "British" },
+  { strCountry: "United States", strArea: "American" },
+  { strCountry: "Venezuela", strArea: "Venezuelan" },
+];
+
 const fetchMock = vi.fn<typeof fetch>();
 
 /**
@@ -55,6 +72,21 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 
   fetchMock.mockReset();
+
+  fetchMock.mockImplementation(async (input) => {
+    const url = new URL(String(input));
+
+    if (
+      url.pathname.endsWith("/list.php") &&
+      url.searchParams.get("a") === "list"
+    ) {
+      return createResponse({ meals: cuisines });
+    }
+
+    throw new Error("Unexpected request.");
+  });
+
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -65,7 +97,7 @@ afterEach(() => {
 
 describe("TheMealDB recipe retrieval", () => {
   it("searches for recipes by name and converts their information", async () => {
-    fetchMock.mockResolvedValue(createResponse({ meals: [meal] }));
+    fetchMock.mockResolvedValueOnce(createResponse({ meals: [meal] }));
 
     const recipes = await searchMeals("Arrabiata");
 
@@ -103,7 +135,7 @@ describe("TheMealDB recipe retrieval", () => {
   });
 
   it("retrieves all available recipe categories", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockResolvedValueOnce(
       createResponse({
         meals: [
           { strCategory: "Chicken" },
@@ -124,7 +156,7 @@ describe("TheMealDB recipe retrieval", () => {
   });
 
   it("retrieves recipes by cuisine", async () => {
-    fetchMock.mockResolvedValue(createResponse({ meals: [mealSummary] }));
+    fetchMock.mockResolvedValueOnce(createResponse({ meals: [mealSummary] }));
 
     const recipes = await getMealsByCuisine("Italian");
 
@@ -147,35 +179,105 @@ describe("TheMealDB recipe retrieval", () => {
     ]);
   });
 
-  it("uses consistent cuisine names", async () => {
-    fetchMock.mockResolvedValue(
+  it("uses cuisine names provided by TheMealDB", async () => {
+    fetchMock.mockResolvedValueOnce(
       createResponse({
-        meals: [
-          { ...meal, strArea: "United States" },
-          { ...meal, strArea: "United Kingdom" },
-          { ...meal, strArea: "Italy" },
-          { ...meal, strArea: "Italian" },
-        ],
+        meals: cuisines.map((cuisine) => ({
+          ...meal,
+          strArea: cuisine.strCountry,
+        })),
       }),
     );
 
     const recipes = await searchMeals("Pasta");
 
     expect(recipes.map((recipe) => recipe.cuisine)).toEqual([
-      "American",
-      "British",
+      "Argentinian",
+      "Brazilian",
+      "Colombian",
+      "French",
       "Italian",
+      "Japanese",
+      "Mexican",
+      "Dutch",
+      "Nicaraguan",
+      "South Korean",
+      "British",
+      "American",
+      "Venezuelan",
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL("https://www.themealdb.com/api/json/v1/test-key/list.php?a=list"),
+      expect.objectContaining({
+        next: { revalidate: 86400 },
+      }),
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("recognizes new countries without requiring changes to the code", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        createResponse({
+          meals: [
+            { ...meal, strArea: "Honduras" },
+            { ...meal, strArea: "Italian" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        createResponse({
+          meals: [
+            { strCountry: "Honduras", strArea: "Honduran" },
+            { strCountry: "Italy", strArea: "Italian" },
+          ],
+        }),
+      );
+
+    const recipes = await searchMeals("Dinner");
+
+    expect(recipes.map((recipe) => recipe.cuisine)).toEqual([
+      "Honduran",
       "Italian",
     ]);
   });
 
+  it("retrieves recipes using either a country or cuisine name", async () => {
+    fetchMock.mockResolvedValueOnce(createResponse({ meals: [mealSummary] }));
+
+    const countryRecipes = await getMealsByCuisine("Japan");
+
+    fetchMock.mockResolvedValueOnce(createResponse({ meals: [mealSummary] }));
+
+    const cuisineRecipes = await getMealsByCuisine("Japanese");
+
+    expect(countryRecipes[0].cuisine).toBe("Japanese");
+    expect(cuisineRecipes[0].cuisine).toBe("Japanese");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL(
+        "https://www.themealdb.com/api/json/v1/test-key/filter.php?a=Japan",
+      ),
+      expect.any(Object),
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL(
+        "https://www.themealdb.com/api/json/v1/test-key/filter.php?a=Japanese",
+      ),
+      expect.any(Object),
+    );
+  });
+
   it("retrieves recipes by category and preserves available cuisine and dietary information", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockResolvedValueOnce(
       createResponse({
         meals: [
           {
             ...mealSummary,
-            strArea: "Italian",
+            strArea: "Italy",
           },
         ],
       }),
@@ -201,8 +303,50 @@ describe("TheMealDB recipe retrieval", () => {
     ]);
   });
 
+  it("retrieves recipes by ingredient and uses the correct cuisine name", async () => {
+    fetchMock.mockResolvedValueOnce(
+      createResponse({
+        meals: [
+          {
+            ...mealSummary,
+            strArea: "Colombia",
+          },
+        ],
+      }),
+    );
+
+    const recipes = await getMealsByIngredient("Olive Oil");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL(
+        "https://www.themealdb.com/api/json/v1/test-key/filter.php?i=Olive_Oil",
+      ),
+      expect.any(Object),
+    );
+
+    expect(recipes[0].cuisine).toBe("Colombian");
+  });
+
+  it("uses the country name when the cuisine is missing", async () => {
+    fetchMock.mockResolvedValueOnce(
+      createResponse({
+        meals: [
+          {
+            ...meal,
+            strArea: null,
+            strCountry: "Venezuela",
+          },
+        ],
+      }),
+    );
+
+    const recipe = await getMealById("52771");
+
+    expect(recipe?.cuisine).toBe("Venezuelan");
+  });
+
   it("preserves the Vegan dietary tag", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockResolvedValueOnce(
       createResponse({
         meals: [
           {
@@ -219,7 +363,7 @@ describe("TheMealDB recipe retrieval", () => {
   });
 
   it("retrieves a recipe by ID and handles missing information", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockResolvedValueOnce(
       createResponse({
         meals: [
           {
@@ -258,19 +402,40 @@ describe("TheMealDB recipe retrieval", () => {
   });
 
   it("returns an empty array when no recipes match", async () => {
-    fetchMock.mockResolvedValue(createResponse({ meals: null }));
+    fetchMock.mockResolvedValueOnce(createResponse({ meals: null }));
 
     await expect(searchMeals("Unknown")).resolves.toEqual([]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns null when a recipe cannot be found", async () => {
-    fetchMock.mockResolvedValue(createResponse({ meals: null }));
+    fetchMock.mockResolvedValueOnce(createResponse({ meals: null }));
 
     await expect(getMealById("999999")).resolves.toBeNull();
   });
 });
 
 describe("TheMealDB error handling", () => {
+  it("keeps recipes available when the cuisine list cannot be loaded", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        createResponse({
+          meals: [
+            { ...meal, strArea: "United States" },
+            { ...meal, strArea: "Colombia" },
+          ],
+        }),
+      )
+      .mockRejectedValueOnce(new Error("Connection failed"));
+
+    const recipes = await searchMeals("Dinner");
+
+    expect(recipes).toHaveLength(2);
+    expect(recipes[0].cuisine).toBe("American");
+    expect(recipes[1].cuisine).toBe("Colombia");
+  });
+
   it("handles a missing API key", async () => {
     vi.stubEnv("THEMEALDB_API_KEY", "");
 

@@ -1,6 +1,6 @@
 /**
  * À La Carte's TheMealDB integration.
- * Loads recipes and categories from TheMealDB.
+ * Loads recipes, cuisines, and categories from TheMealDB.
  */
 
 import "server-only";
@@ -18,6 +18,7 @@ const MealSummarySchema = z.object({
   strMeal: z.string().trim().min(1),
   strMealThumb: z.string().nullish(),
   strArea: z.string().nullish(),
+  strCountry: z.string().nullish(),
   strCategory: z.string().nullish(),
 });
 
@@ -45,12 +46,38 @@ const MealCategoriesResponseSchema = z.object({
     .nullable(),
 });
 
+const MealCuisinesResponseSchema = z.object({
+  meals: z
+    .array(
+      z.object({
+        strArea: z.string().trim().min(1),
+        strCountry: z.string().nullish(),
+      }),
+    )
+    .nullable(),
+});
+
 type MealSummary = z.infer<typeof MealSummarySchema>;
 type Meal = z.infer<typeof MealSchema>;
 
 const THEMEALDB_API_URL = "https://www.themealdb.com/api/json/v1";
 const REQUEST_TIMEOUT = 5000;
 const MAX_INGREDIENTS = 20;
+const CUISINE_REFRESH_INTERVAL = 86400;
+
+const FALLBACK_CUISINE_NAMES = new Map<string, string>([
+  ["argentina", "Argentinian"],
+  ["argentine", "Argentinian"],
+  ["argentinian", "Argentinian"],
+  ["france", "French"],
+  ["italy", "Italian"],
+  ["japan", "Japanese"],
+  ["mexico", "Mexican"],
+  ["norway", "Norwegian"],
+  ["united kingdom", "British"],
+  ["united states", "American"],
+  ["venezuela", "Venezuelan"],
+]);
 
 /**
  * Removes extra spaces from recipe information.
@@ -63,31 +90,25 @@ function cleanText(value: unknown): string | null {
 }
 
 /**
- * Converts country names into consistent cuisine names.
+ * Uses the cuisine name instead of the country name.
  *
- * @param cuisine - The original cuisine name.
- * @returns The formatted cuisine name.
+ * @param cuisine - The original country or cuisine name.
+ * @param cuisineNames - The available cuisine names.
+ * @returns The cuisine name, if available.
  */
-function formatCuisine(cuisine: string | null): string | null {
+function formatCuisine(
+  cuisine: string | null,
+  cuisineNames: ReadonlyMap<string, string>,
+): string | null {
   if (!cuisine) {
     return null;
   }
 
-  const cuisineNames: Record<string, string> = {
-    france: "French",
-    italy: "Italian",
-    japan: "Japanese",
-    mexico: "Mexican",
-    norway: "Norwegian",
-    "united kingdom": "British",
-    "united states": "American",
-  };
-
-  return cuisineNames[cuisine.toLowerCase()] ?? cuisine;
+  return cuisineNames.get(cuisine.toLowerCase()) ?? cuisine;
 }
 
 /**
- * Gets dietary tags from TheMealDB's recipe category.
+ * Gets dietary tags from the recipe category.
  *
  * @param category - The recipe category.
  * @returns The available dietary tags or null.
@@ -106,7 +127,7 @@ function getDietaryTags(category: string | null): string[] | null {
 /**
  * Gets ingredient names and quantities from a recipe.
  *
- * @param meal - The TheMealDB recipe.
+ * @param meal - The recipe from TheMealDB.
  * @returns The recipe ingredients.
  */
 function getMealIngredients(meal: Meal): ExternalRecipeIngredient[] {
@@ -133,18 +154,22 @@ function getMealIngredients(meal: Meal): ExternalRecipeIngredient[] {
  * Prepares a recipe summary for À La Carte.
  *
  * @param meal - The recipe information from TheMealDB.
+ * @param cuisineNames - The available cuisine names.
  * @param cuisine - The recipe's cuisine, if known.
  * @param category - The recipe's category, if known.
  * @returns The recipe summary used by À La Carte.
  */
 function convertMealSummary(
   meal: MealSummary,
+  cuisineNames: ReadonlyMap<string, string>,
   cuisine: string | null = null,
   category: string | null = null,
 ): ExternalRecipeSummary {
   const recipeCuisine = formatCuisine(
-    cleanText(meal.strArea) ?? cleanText(cuisine),
+    cleanText(meal.strArea) ?? cleanText(meal.strCountry) ?? cleanText(cuisine),
+    cuisineNames,
   );
+
   const recipeCategory = cleanText(meal.strCategory) ?? cleanText(category);
 
   return {
@@ -162,14 +187,18 @@ function convertMealSummary(
 }
 
 /**
- * Converts a full TheMealDB recipe into À La Carte's recipe format.
+ * Prepares a full recipe for À La Carte.
  *
- * @param meal - The TheMealDB recipe.
- * @returns The converted recipe details.
+ * @param meal - The recipe information from TheMealDB.
+ * @param cuisineNames - The available cuisine names.
+ * @returns The full recipe used by À La Carte.
  */
-function convertMealDetails(meal: Meal): ExternalRecipeDetails {
+function convertMealDetails(
+  meal: Meal,
+  cuisineNames: ReadonlyMap<string, string>,
+): ExternalRecipeDetails {
   return {
-    ...convertMealSummary(meal, meal.strArea ?? null, meal.strCategory ?? null),
+    ...convertMealSummary(meal, cuisineNames),
     recipe_ingredients: getMealIngredients(meal),
     instructions: cleanText(meal.strInstructions),
     servings: null,
@@ -179,17 +208,19 @@ function convertMealDetails(meal: Meal): ExternalRecipeDetails {
 }
 
 /**
- * Requests recipe information from TheMealDB and checks that it is valid.
+ * Loads information from TheMealDB and checks the response.
  *
  * @param endpoint - Where to send the request.
  * @param parameters - The information to include in the request.
- * @param schema - The rules for checking the returned information.
- * @returns The recipe information after it passes the checks.
+ * @param schema - The rules for checking the response.
+ * @param refreshInterval - How long to keep the response, in seconds.
+ * @returns The information returned by TheMealDB.
  */
 async function fetchMeals<T>(
   endpoint: string,
   parameters: Record<string, string>,
   schema: z.ZodType<T>,
+  refreshInterval?: number,
 ): Promise<T> {
   const apiKey = process.env.THEMEALDB_API_KEY;
 
@@ -206,7 +237,12 @@ async function fetchMeals<T>(
   let response: Response;
 
   try {
-    response = await fetch(url, { signal });
+    response = await fetch(url, {
+      signal,
+      ...(refreshInterval !== undefined
+        ? { next: { revalidate: refreshInterval } }
+        : {}),
+    });
   } catch {
     if (signal.aborted) {
       throw new Error("TheMealDB request timed out.");
@@ -241,6 +277,63 @@ async function fetchMeals<T>(
 }
 
 /**
+ * Loads country and cuisine names from TheMealDB.
+ *
+ * @returns The available country and cuisine names.
+ */
+async function getCuisineNames(): Promise<Map<string, string>> {
+  const cuisineNames = new Map(FALLBACK_CUISINE_NAMES);
+
+  try {
+    const response = await fetchMeals(
+      "list.php",
+      { a: "list" },
+      MealCuisinesResponseSchema,
+      CUISINE_REFRESH_INTERVAL,
+    );
+
+    for (const cuisine of response.meals ?? []) {
+      const country = cleanText(cuisine.strCountry);
+
+      const cuisineName =
+        FALLBACK_CUISINE_NAMES.get(cuisine.strArea.toLowerCase()) ??
+        cuisine.strArea;
+
+      cuisineNames.set(cuisine.strArea.toLowerCase(), cuisineName);
+
+      if (country) {
+        cuisineNames.set(country.toLowerCase(), cuisineName);
+      }
+    }
+  } catch (error) {
+    console.error("Unable to load cuisine names:", error);
+  }
+
+  return cuisineNames;
+}
+
+/**
+ * Loads cuisine names only when needed.
+ *
+ * @param meals - The available recipes.
+ * @param cuisine - The cuisine used to find the recipes, if known.
+ * @returns The available cuisine names.
+ */
+async function getRecipeCuisineNames(
+  meals: MealSummary[],
+  cuisine: string | null = null,
+): Promise<ReadonlyMap<string, string>> {
+  const hasCuisine =
+    meals.length > 0 &&
+    (Boolean(cleanText(cuisine)) ||
+      meals.some(
+        (meal) => cleanText(meal.strArea) || cleanText(meal.strCountry),
+      ));
+
+  return hasCuisine ? getCuisineNames() : FALLBACK_CUISINE_NAMES;
+}
+
+/**
  * Searches TheMealDB for recipes by name.
  *
  * @param name - The recipe name to search for.
@@ -255,7 +348,10 @@ export async function searchMeals(
     MealResponseSchema,
   );
 
-  return (response.meals ?? []).map(convertMealDetails);
+  const meals = response.meals ?? [];
+  const cuisineNames = await getRecipeCuisineNames(meals);
+
+  return meals.map((meal) => convertMealDetails(meal, cuisineNames));
 }
 
 /**
@@ -276,7 +372,7 @@ export async function getMealCategories(): Promise<string[]> {
 /**
  * Retrieves recipes from a specific cuisine.
  *
- * @param cuisine - The cuisine to search for.
+ * @param cuisine - The country or cuisine to search for.
  * @returns The matching recipe summaries.
  */
 export async function getMealsByCuisine(
@@ -288,15 +384,16 @@ export async function getMealsByCuisine(
     MealSummaryResponseSchema,
   );
 
-  return (response.meals ?? []).map((meal) =>
-    convertMealSummary(meal, cuisine),
-  );
+  const meals = response.meals ?? [];
+  const cuisineNames = await getRecipeCuisineNames(meals, cuisine);
+
+  return meals.map((meal) => convertMealSummary(meal, cuisineNames, cuisine));
 }
 
 /**
  * Retrieves recipes from a specific category.
  *
- * @param category - The category to search for.
+ * @param category - The recipe category to search for.
  * @returns The matching recipe summaries.
  */
 export async function getMealsByCategory(
@@ -308,8 +405,11 @@ export async function getMealsByCategory(
     MealSummaryResponseSchema,
   );
 
-  return (response.meals ?? []).map((meal) =>
-    convertMealSummary(meal, null, category),
+  const meals = response.meals ?? [];
+  const cuisineNames = await getRecipeCuisineNames(meals);
+
+  return meals.map((meal) =>
+    convertMealSummary(meal, cuisineNames, null, category),
   );
 }
 
@@ -328,7 +428,10 @@ export async function getMealsByIngredient(
     MealSummaryResponseSchema,
   );
 
-  return (response.meals ?? []).map((meal) => convertMealSummary(meal));
+  const meals = response.meals ?? [];
+  const cuisineNames = await getRecipeCuisineNames(meals);
+
+  return meals.map((meal) => convertMealSummary(meal, cuisineNames));
 }
 
 /**
@@ -348,5 +451,11 @@ export async function getMealById(
 
   const meal = response.meals?.[0];
 
-  return meal ? convertMealDetails(meal) : null;
+  if (!meal) {
+    return null;
+  }
+
+  const cuisineNames = await getRecipeCuisineNames([meal]);
+
+  return convertMealDetails(meal, cuisineNames);
 }
