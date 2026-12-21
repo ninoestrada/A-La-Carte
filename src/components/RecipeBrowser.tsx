@@ -1,33 +1,34 @@
+/**
+ * À La Carte's recipe browser.
+ * Organizes local and external recipes into sections and handles recipe searches.
+ */
+
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import CreateRecipeModal from "@/components/CreateRecipeModal";
 import Navbar from "@/components/Navbar";
 import RecipeMenu from "@/components/RecipeMenu";
-import { useRouter } from "next/navigation";
-import CreateRecipeModal from "@/components/CreateRecipeModal";
-
-interface Recipe {
-  id: string;
-  title: string;
-  image_url: string;
-  cuisine: string | null;
-  cook_time_minutes: number | null;
-  dietary_tags: string[] | null;
-  recipe_ingredients: {
-    name: string;
-  }[];
-}
+import { useExternalRecipeSearch } from "@/hooks/useExternalRecipeSearch";
+import type { RecipeSummary } from "@/lib/recipes/types";
 
 interface RecipeBrowserProps {
-  recipes: Recipe[];
-  myRecipes: Recipe[];
+  recipes: RecipeSummary[];
+  myRecipes: RecipeSummary[];
   isSignedIn: boolean;
   myRecipesLoadError: boolean;
 }
 
 type View = "menu" | "gallery";
 
+/**
+ * Displays recipe sections and handles recipe browsing and searching.
+ *
+ * @param props - The available recipes and sign-in information.
+ * @returns The recipe browser.
+ */
 export default function RecipeBrowser({
   recipes,
   myRecipes,
@@ -35,6 +36,7 @@ export default function RecipeBrowser({
   myRecipesLoadError,
 }: RecipeBrowserProps) {
   const router = useRouter();
+
   const [search, setSearch] = useState("");
   const [searchOpened, setSearchOpened] = useState(false);
   const [createRecipeOpened, setCreateRecipeOpened] = useState(false);
@@ -43,37 +45,86 @@ export default function RecipeBrowser({
 
   const normalizedSearch = search.trim().toLowerCase();
 
+  const { recipes: externalSearchResults, loading: searchLoading } =
+    useExternalRecipeSearch(search);
+
   const searchableRecipes = [
     ...new Map(
-      [...recipes, ...myRecipes].map((recipe) => [recipe.id, recipe]),
+      [...recipes, ...myRecipes].map((recipe) => [
+        `${recipe.source}:${recipe.id}`,
+        recipe,
+      ]),
     ).values(),
   ];
 
-  const searchResults = searchableRecipes.filter((recipe) => {
+  const matchingRecipes = searchableRecipes.filter((recipe) => {
     const titleMatches = recipe.title.toLowerCase().includes(normalizedSearch);
 
     const cuisineMatches =
       recipe.cuisine?.toLowerCase().includes(normalizedSearch) ?? false;
 
+    const categoryMatches =
+      recipe.category?.toLowerCase().includes(normalizedSearch) ?? false;
+
     const ingredientMatches = recipe.recipe_ingredients.some((ingredient) =>
       ingredient.name.toLowerCase().includes(normalizedSearch),
     );
 
-    return titleMatches || cuisineMatches || ingredientMatches;
+    return (
+      titleMatches || cuisineMatches || categoryMatches || ingredientMatches
+    );
   });
 
+  const searchResults = [
+    ...new Map(
+      [...matchingRecipes, ...externalSearchResults].map((recipe) => [
+        `${recipe.source}:${recipe.id}`,
+        recipe,
+      ]),
+    ).values(),
+  ];
+
   const italianRecipes = recipes.filter(
-    (recipe) => recipe.cuisine === "Italian",
+    (recipe) => recipe.cuisine?.toLowerCase() === "italian",
   );
 
-  const quickRecipes = recipes.filter(
+  const quickRecipes = recipes.filter((recipe) => {
+    if (recipe.cook_time_minutes !== null) {
+      return recipe.cook_time_minutes <= 30;
+    }
+
+    if (recipe.source !== "themealdb") {
+      return false;
+    }
+
+    const titleTime = recipe.title.match(/^(\d+)[-\s]+(?:minutes?|mins?)\b/i);
+
+    return titleTime !== null && Number(titleTime[1]) <= 30;
+  });
+
+  const vegetarianRecipes = recipes.filter(
     (recipe) =>
-      recipe.cook_time_minutes !== null && recipe.cook_time_minutes <= 30,
+      recipe.dietary_tags?.some((tag) => tag.toLowerCase() === "vegetarian") ||
+      recipe.category?.toLowerCase() === "vegetarian",
   );
 
-  const vegetarianRecipes = recipes.filter((recipe) =>
-    recipe.dietary_tags?.includes("vegetarian"),
-  );
+  const categories = [
+    ...new Set(
+      recipes
+        .map((recipe) => recipe.category?.trim())
+        .filter((category): category is string => Boolean(category)),
+    ),
+  ].sort((first, second) => first.localeCompare(second));
+
+  const categorySections = categories
+    .filter((category) => category.toLowerCase() !== "vegetarian")
+    .map((category) => ({
+      id: `category-${category.toLowerCase().replace(/\s+/g, "-")}`,
+      title: category,
+      recipes: recipes.filter(
+        (recipe) => recipe.category?.toLowerCase() === category.toLowerCase(),
+      ),
+    }));
 
   const sections = [
     ...(isSignedIn && !myRecipesLoadError && myRecipes.length > 0
@@ -82,12 +133,18 @@ export default function RecipeBrowser({
     { id: "quick", title: "Quick & Easy", recipes: quickRecipes },
     { id: "italian", title: "Italian", recipes: italianRecipes },
     { id: "vegetarian", title: "Vegetarian", recipes: vegetarianRecipes },
+    ...categorySections,
   ];
 
-  const changeGlobalView = (view: View) => {
+  /**
+   * Changes the view for all recipe sections.
+   *
+   * @param view - The selected menu or gallery view.
+   */
+  function changeGlobalView(view: View) {
     setGlobalView(view);
     setViewOverrides({});
-  };
+  }
 
   return (
     <main
@@ -127,7 +184,9 @@ export default function RecipeBrowser({
         }
         searchQuery={search.trim()}
         searchResults={searchResults}
+        searchLoading={searchLoading}
       />
+
       <CreateRecipeModal
         opened={createRecipeOpened}
         onClose={() => setCreateRecipeOpened(false)}

@@ -1,32 +1,40 @@
+/**
+ * À La Carte's recipe preview.
+ * Displays recipe information, ingredients, and recipe actions.
+ */
+
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import {
-  Modal,
-  Button,
-  Text,
-  Group,
-  Box,
-  Stack,
   ActionIcon,
-  Tooltip,
+  Box,
+  Button,
   Divider,
+  Group,
+  Modal,
   Popover,
+  Stack,
+  Text,
+  Tooltip,
 } from "@mantine/core";
-import { createClient } from "@/lib/supabase/client";
-import { cormorant } from "@/lib/fonts";
 import {
   IconBook2,
+  IconBookmark,
   IconHeart,
   IconHeartBroken,
   IconHearts,
-  IconBookmark,
   IconX,
 } from "@tabler/icons-react";
-import classes from "./RecipeModal.module.css";
-import { IngredientIllustration } from "./IngredientIllustration";
+import { useEffect, useRef, useState } from "react";
 
-const supabase = createClient();
+import { cormorant } from "@/lib/fonts";
+import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
+import { getRecipeDisplayTags } from "@/lib/recipes/getRecipeDisplayTags";
+import type { ExternalRecipeDetails, RecipeSource } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/client";
+
+import { IngredientIllustration } from "./IngredientIllustration";
+import classes from "./RecipeModal.module.css";
 
 interface Ingredient {
   id: string;
@@ -40,9 +48,11 @@ interface RecipeModalProps {
   onClose: () => void;
   onExitTransitionEnd?: () => void;
   id: string;
+  source: RecipeSource;
   title: string;
   image: string;
   cuisine: string | null;
+  category?: string | null;
   cookTime: number | null;
   dietaryTags: string[] | null;
   onViewRecipe?: () => void;
@@ -50,25 +60,56 @@ interface RecipeModalProps {
 
 type Reaction = "dislike" | "like" | "love" | null;
 
+const supabase = createClient();
+
+/**
+ * Displays a recipe preview with its ingredients and available actions.
+ *
+ * @param props - The recipe information and controls for the preview.
+ * @returns The recipe preview.
+ */
 export default function RecipeModal({
   opened,
   onClose,
   onExitTransitionEnd,
   onViewRecipe,
   id,
+  source,
   title,
   image,
   cuisine,
+  category,
   cookTime,
   dietaryTags,
 }: RecipeModalProps) {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [externalRecipe, setExternalRecipe] =
+    useState<ExternalRecipeDetails | null>(null);
   const [ingredientsLoading, setIngredientsLoading] = useState(false);
   const [ingredientsError, setIngredientsError] = useState(false);
   const [reaction, setReaction] = useState<Reaction>(null);
   const [reactionOpened, setReactionOpened] = useState(false);
   const reactionCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const loadedExternalRecipe =
+    source === "themealdb" && externalRecipe?.id === id ? externalRecipe : null;
+
+  const recipeCuisine = loadedExternalRecipe?.cuisine ?? cuisine;
+
+  const recipeCategory = loadedExternalRecipe?.category ?? category;
+
+  const recipeDietaryTags = loadedExternalRecipe
+    ? loadedExternalRecipe.dietary_tags
+    : dietaryTags;
+
+  const recipeDisplayTags = getRecipeDisplayTags(
+    recipeCategory,
+    recipeDietaryTags,
+  );
+
+  /**
+   * Keeps the recipe's dislike, like, and love options open.
+   */
   function cancelReactionClose() {
     if (reactionCloseTimer.current) {
       clearTimeout(reactionCloseTimer.current);
@@ -76,6 +117,9 @@ export default function RecipeModal({
     }
   }
 
+  /**
+   * Hides the recipe's dislike, like, and love options after a short delay.
+   */
   function scheduleReactionClose() {
     cancelReactionClose();
 
@@ -96,13 +140,37 @@ export default function RecipeModal({
     if (!opened) return;
 
     let cancelled = false;
+    const controller = new AbortController();
 
+    /**
+     * Loads ingredients and available recipe information.
+     */
     async function loadIngredients() {
       setIngredients([]);
+      setExternalRecipe(null);
       setIngredientsLoading(true);
       setIngredientsError(false);
 
       try {
+        if (source === "themealdb") {
+          const recipe = await fetchExternalRecipe(id, controller.signal);
+
+          if (cancelled) return;
+
+          setExternalRecipe(recipe);
+
+          setIngredients(
+            recipe.recipe_ingredients.map((ingredient, index) => ({
+              id: `${id}-${index}`,
+              name: ingredient.name,
+              quantity: ingredient.quantity,
+              unit: null,
+            })),
+          );
+
+          return;
+        }
+
         const { data, error } = await supabase
           .from("recipe_ingredients")
           .select("id, name, quantity, unit")
@@ -111,9 +179,7 @@ export default function RecipeModal({
         if (cancelled) return;
 
         if (error) {
-          console.error("Error loading ingredients:", error);
-          setIngredientsError(true);
-          return;
+          throw error;
         }
 
         setIngredients(data ?? []);
@@ -133,9 +199,15 @@ export default function RecipeModal({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [opened, id]);
+  }, [opened, id, source]);
 
+  /**
+   * Updates how the user feels about the recipe and hides the reaction options.
+   *
+   * @param value - The selected dislike, like, or love option.
+   */
   function selectReaction(value: Reaction) {
     setReaction(value);
     setReactionOpened(false);
@@ -292,13 +364,15 @@ export default function RecipeModal({
 
       <Box className={classes.recipeDetails}>
         <Group gap="sm" wrap="wrap">
-          {cuisine && <Text className={classes.recipeMetadata}>{cuisine}</Text>}
+          {recipeCuisine && (
+            <Text className={classes.recipeMetadata}>{recipeCuisine}</Text>
+          )}
 
           {cookTime !== null && (
             <Text className={classes.recipeMetadata}>{cookTime} min</Text>
           )}
 
-          {dietaryTags?.map((tag) => (
+          {recipeDisplayTags.map((tag) => (
             <Text key={tag} className={classes.recipeMetadata}>
               {tag}
             </Text>
@@ -354,6 +428,26 @@ export default function RecipeModal({
             </Text>
           )}
         </Stack>
+
+        {source === "themealdb" && (
+          <Text
+            size="sm"
+            c="dimmed"
+            ta="center"
+            mt="xl"
+            className={cormorant.className}
+          >
+            Recipe provided by{" "}
+            <a
+              href="https://www.themealdb.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "inherit" }}
+            >
+              TheMealDB
+            </a>
+          </Text>
+        )}
       </Box>
     </Modal>
   );

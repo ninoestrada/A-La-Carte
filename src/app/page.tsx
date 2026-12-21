@@ -1,26 +1,43 @@
-import { createClient } from "@/lib/supabase/server";
-import RecipeBrowser from "@/components/RecipeBrowser";
+/**
+ * À La Carte's homepage.
+ * Loads public recipes, external recipes, and recipes created by the signed-in user.
+ */
 
+import RecipeBrowser from "@/components/RecipeBrowser";
+import { loadExternalRecipes } from "@/lib/recipes/externalRecipes";
+import type { LocalRecipeSummary } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/server";
+
+/**
+ * Loads recipes and displays the homepage.
+ *
+ * @returns The homepage with available recipes.
+ */
 export default async function HomePage() {
   const supabase = await createClient();
 
-  const { data: recipes, error } = await supabase
-    .from("recipes")
-    .select(
-      `
-        id,
-        title,
-        image_url,
-        cuisine,
-        cook_time_minutes,
-        dietary_tags,
-        recipe_ingredients (
-          name
-        )
-      `,
-    )
-    .eq("is_public", true)
-    .order("created_at", { ascending: false });
+  const [publicRecipesResult, externalRecipesResult] = await Promise.all([
+    supabase
+      .from("recipes")
+      .select(
+        `
+            id,
+            title,
+            image_url,
+            cuisine,
+            cook_time_minutes,
+            dietary_tags,
+            recipe_ingredients (
+              name
+            )
+          `,
+      )
+      .eq("is_public", true)
+      .order("created_at", { ascending: false }),
+    loadExternalRecipes(),
+  ]);
+
+  const { data: recipes, error } = publicRecipesResult;
 
   if (error) {
     return <p>Error loading recipes: {error.message}</p>;
@@ -35,8 +52,7 @@ export default async function HomePage() {
     console.error("Error checking authentication:", authError);
   }
 
-  let myRecipes: typeof recipes = [];
-
+  let myRecipes: LocalRecipeSummary[] = [];
   let myRecipesLoadError = false;
 
   if (user) {
@@ -63,13 +79,23 @@ export default async function HomePage() {
 
       myRecipesLoadError = true;
     } else {
-      myRecipes = data ?? [];
+      myRecipes = (data ?? []).map((recipe) => ({
+        ...recipe,
+        source: "local",
+      }));
     }
   }
 
+  const publicRecipes: LocalRecipeSummary[] = (recipes ?? []).map((recipe) => ({
+    ...recipe,
+    source: "local",
+  }));
+
+  const allRecipes = [...publicRecipes, ...externalRecipesResult.recipes];
+
   return (
     <RecipeBrowser
-      recipes={recipes ?? []}
+      recipes={allRecipes}
       myRecipes={myRecipes}
       isSignedIn={!!user}
       myRecipesLoadError={myRecipesLoadError}

@@ -1,14 +1,33 @@
+/**
+ * À La Carte's full recipe view.
+ * Displays recipe information, ingredients, cooking instructions, and videos.
+ */
+
 "use client";
 
-import { useEffect, useState } from "react";
-import { Box, Divider, Group, Loader, Modal, Stack, Text } from "@mantine/core";
+import {
+  AspectRatio,
+  Box,
+  Divider,
+  Group,
+  Loader,
+  Modal,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
+import { useEffect, useState } from "react";
 
-import { createClient } from "@/lib/supabase/client";
 import { cormorant, greatVibes } from "@/lib/fonts";
-import { IngredientIllustration } from "./IngredientIllustration";
+import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
+import { formatRecipeInstructions } from "@/lib/recipes/formatRecipeInstructions";
+import { getRecipeDisplayTags } from "@/lib/recipes/getRecipeDisplayTags";
+import type { RecipeSource } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/client";
+
 import Footer from "./Footer";
 import classes from "./FullRecipeModal.module.css";
+import { IngredientIllustration } from "./IngredientIllustration";
 
 interface Ingredient {
   id: string;
@@ -27,85 +46,201 @@ interface FullRecipeModalProps {
   opened: boolean;
   onClose: () => void;
   id: string;
+  source: RecipeSource;
   title: string;
   image: string;
   cuisine: string | null;
+  category?: string | null;
   cookTime: number | null;
   dietaryTags: string[] | null;
 }
 
+interface RecipeDetails {
+  id: string;
+  source: RecipeSource;
+  ingredients: Ingredient[];
+  instructions: Instruction[];
+  cuisine?: string | null;
+  category?: string | null;
+  dietaryTags?: string[] | null;
+  videoUrl?: string | null;
+  loadError: boolean;
+}
+
 const supabase = createClient();
 
+/**
+ * Prepares a YouTube video to play within the recipe.
+ *
+ * @param videoUrl - The original YouTube video link.
+ * @returns The video player link or null if unavailable.
+ */
+function getYouTubeEmbedUrl(
+  videoUrl: string | null | undefined,
+): string | null {
+  if (!videoUrl) {
+    return null;
+  }
+
+  try {
+    const url = new URL(videoUrl);
+    let videoId: string | null = null;
+
+    if (
+      url.hostname === "www.youtube.com" ||
+      url.hostname === "youtube.com" ||
+      url.hostname === "m.youtube.com"
+    ) {
+      videoId = url.searchParams.get("v");
+    } else if (url.hostname === "youtu.be") {
+      videoId = url.pathname.slice(1);
+    }
+
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return null;
+    }
+
+    return `https://www.youtube-nocookie.com/embed/${videoId}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Displays a recipe with its ingredients, cooking instructions, and video.
+ *
+ * @param props - The recipe information and controls for the full recipe view.
+ * @returns The full recipe view.
+ */
 export default function FullRecipeModal({
   opened,
   onClose,
   id,
+  source,
   title,
   image,
   cuisine,
+  category,
   cookTime,
   dietaryTags,
 }: FullRecipeModalProps) {
-  type RecipeDetails = {
-    id: string;
-    ingredients: Ingredient[];
-    instructions: Instruction[];
-    loadError: boolean;
-  };
-
   const [details, setDetails] = useState<RecipeDetails | null>(null);
 
-  const loading = details?.id !== id;
+  const loading = details?.id !== id || details?.source !== source;
   const loadError = !loading && details.loadError;
   const ingredients = !loading ? details.ingredients : [];
   const instructions = !loading ? details.instructions : [];
+
+  const recipeCuisine =
+    !loading && !loadError ? (details.cuisine ?? cuisine) : cuisine;
+
+  const recipeCategory =
+    !loading && !loadError ? (details.category ?? category) : category;
+
+  const recipeDietaryTags =
+    !loading && !loadError && details.dietaryTags !== undefined
+      ? details.dietaryTags
+      : dietaryTags;
+
+  const videoUrl = !loading && !loadError ? details.videoUrl : null;
+
+  const videoEmbedUrl = getYouTubeEmbedUrl(videoUrl);
+
+  const recipeDisplayTags = getRecipeDisplayTags(
+    recipeCategory,
+    recipeDietaryTags,
+  );
 
   useEffect(() => {
     if (!opened) return;
 
     let cancelled = false;
+    const controller = new AbortController();
 
+    /**
+     * Loads recipe information, ingredients, cooking instructions, and videos.
+     */
     async function loadRecipe() {
-      const [ingredientsResult, instructionsResult] = await Promise.all([
-        supabase
-          .from("recipe_ingredients")
-          .select("id, name, quantity, unit")
-          .eq("recipe_id", id),
+      try {
+        if (source === "themealdb") {
+          const recipe = await fetchExternalRecipe(id, controller.signal);
 
-        supabase
-          .from("recipe_instructions")
-          .select("id, step_number, instruction")
-          .eq("recipe_id", id)
-          .order("step_number", { ascending: true }),
-      ]);
+          if (cancelled) return;
 
-      if (cancelled) return;
+          setDetails({
+            id,
+            source,
+            ingredients: recipe.recipe_ingredients.map((ingredient, index) => ({
+              id: `${id}-${index}`,
+              name: ingredient.name,
+              quantity: ingredient.quantity,
+              unit: null,
+            })),
+            instructions: formatRecipeInstructions(recipe.instructions).map(
+              (instruction, index) => ({
+                id: `${id}-step-${index + 1}`,
+                step_number: index + 1,
+                instruction,
+              }),
+            ),
+            cuisine: recipe.cuisine,
+            category: recipe.category,
+            dietaryTags: recipe.dietary_tags,
+            videoUrl: recipe.video_url,
+            loadError: false,
+          });
 
-      const hasError = Boolean(
-        ingredientsResult.error || instructionsResult.error,
-      );
+          return;
+        }
 
-      if (hasError) {
-        console.error(
-          "Error loading recipe:",
-          ingredientsResult.error ?? instructionsResult.error,
-        );
+        const [ingredientsResult, instructionsResult] = await Promise.all([
+          supabase
+            .from("recipe_ingredients")
+            .select("id, name, quantity, unit")
+            .eq("recipe_id", id),
+
+          supabase
+            .from("recipe_instructions")
+            .select("id, step_number, instruction")
+            .eq("recipe_id", id)
+            .order("step_number", { ascending: true }),
+        ]);
+
+        if (cancelled) return;
+
+        if (ingredientsResult.error || instructionsResult.error) {
+          throw ingredientsResult.error ?? instructionsResult.error;
+        }
+
+        setDetails({
+          id,
+          source,
+          ingredients: ingredientsResult.data ?? [],
+          instructions: instructionsResult.data ?? [],
+          loadError: false,
+        });
+      } catch (error) {
+        if (cancelled) return;
+
+        console.error("Error loading recipe:", error);
+
+        setDetails({
+          id,
+          source,
+          ingredients: [],
+          instructions: [],
+          loadError: true,
+        });
       }
-
-      setDetails({
-        id,
-        ingredients: hasError ? [] : (ingredientsResult.data ?? []),
-        instructions: hasError ? [] : (instructionsResult.data ?? []),
-        loadError: hasError,
-      });
     }
 
     void loadRecipe();
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [opened, id]);
+  }, [opened, id, source]);
 
   return (
     <Modal
@@ -163,8 +298,8 @@ export default function FullRecipeModal({
             </h1>
 
             <Group justify="center" gap="md" className={classes.metadata}>
-              {cuisine && (
-                <Text className={cormorant.className}>{cuisine}</Text>
+              {recipeCuisine && (
+                <Text className={cormorant.className}>{recipeCuisine}</Text>
               )}
 
               {cookTime !== null && (
@@ -172,9 +307,9 @@ export default function FullRecipeModal({
               )}
             </Group>
 
-            {dietaryTags && dietaryTags.length > 0 && (
+            {recipeDisplayTags.length > 0 && (
               <Group justify="center" gap="xs" mt="sm">
-                {dietaryTags.map((tag) => (
+                {recipeDisplayTags.map((tag) => (
                   <span key={tag} className={classes.dietaryTag}>
                     {tag}
                   </span>
@@ -277,10 +412,58 @@ export default function FullRecipeModal({
                   </Text>
                 )}
               </section>
+
+              {opened && videoEmbedUrl && (
+                <>
+                  <Divider className={classes.divider} />
+
+                  <section>
+                    <h2
+                      className={`${cormorant.className} ${classes.sectionTitle}`}
+                    >
+                      Video
+                    </h2>
+
+                    <AspectRatio ratio={16 / 9}>
+                      <iframe
+                        src={videoEmbedUrl}
+                        title={`${title} video`}
+                        loading="lazy"
+                        allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        style={{
+                          border: "1px solid #c9b99d",
+                          borderRadius: 3,
+                        }}
+                      />
+                    </AspectRatio>
+                  </section>
+                </>
+              )}
             </>
           )}
 
           <Divider className={classes.divider} />
+
+          {source === "themealdb" && (
+            <Text
+              size="sm"
+              c="dimmed"
+              ta="center"
+              className={cormorant.className}
+            >
+              Recipe provided by{" "}
+              <a
+                href="https://www.themealdb.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "inherit" }}
+              >
+                TheMealDB
+              </a>
+            </Text>
+          )}
 
           <Footer />
         </Stack>

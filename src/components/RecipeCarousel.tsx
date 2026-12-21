@@ -1,58 +1,68 @@
+/**
+ * À La Carte's recipe carousel.
+ * Displays recipe cards and allows users to open recipe previews and full recipes.
+ */
+
 "use client";
 
-import { useState } from "react";
 import { Carousel } from "@mantine/carousel";
-import { Title } from "@mantine/core";
 import "@mantine/carousel/styles.layer.css";
+import { Title } from "@mantine/core";
+import { useState } from "react";
+
+import { getRecipeImage } from "@/lib/recipes/images";
+import type { RecipeSummary } from "@/lib/recipes/types";
+
 import FullRecipeModal from "./FullRecipeModal";
 import RecipeCard from "./RecipeCard";
 import RecipeModal from "./RecipeModal";
 import classes from "./RecipeCarousel.module.css";
 
-interface Recipe {
-  id: string;
-  title: string;
-  image_url: string;
-  cuisine: string | null;
-  cook_time_minutes: number | null;
-  dietary_tags: string[] | null;
-}
-
 interface RecipeCarouselProps {
   title: string;
-  recipes: Recipe[];
+  recipes: RecipeSummary[];
 }
 
-function getRecipeImage(recipe: Recipe): string {
-  if (recipe.image_url?.startsWith("https://")) {
-    return recipe.image_url;
-  }
-
-  return recipe.image_url ? `/api/recipes/${recipe.id}/image` : "";
-}
-
+/**
+ * Displays recipes in a scrollable carousel.
+ *
+ * @param props - The carousel title and recipes.
+ * @returns The recipe carousel.
+ */
 export default function RecipeCarousel({
   title,
   recipes,
 }: RecipeCarouselProps) {
-  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
-
+  const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
+    null,
+  );
   const [recipeView, setRecipeView] = useState<"closed" | "preview" | "full">(
     "closed",
   );
 
-  const openRecipe = (recipe: Recipe) => {
+  /**
+   * Opens the selected recipe preview.
+   *
+   * @param recipe - The selected recipe.
+   */
+  function openRecipe(recipe: RecipeSummary) {
     setSelectedRecipe(recipe);
     setRecipeView("preview");
-  };
+  }
 
-  const closeRecipe = () => {
+  /**
+   * Closes the selected recipe.
+   */
+  function closeRecipe() {
     setRecipeView("closed");
-  };
+  }
 
-  const viewFullRecipe = () => {
+  /**
+   * Opens the full recipe.
+   */
+  function viewFullRecipe() {
     setRecipeView("full");
-  };
+  }
 
   return (
     <section>
@@ -71,7 +81,7 @@ export default function RecipeCarousel({
         }}
       >
         {recipes.map((recipe) => (
-          <Carousel.Slide key={recipe.id}>
+          <Carousel.Slide key={`${recipe.source}:${recipe.id}`}>
             <RecipeCard
               id={recipe.id}
               image={getRecipeImage(recipe)}
@@ -85,24 +95,30 @@ export default function RecipeCarousel({
       {selectedRecipe && (
         <>
           <RecipeModal
+            key={`preview:${selectedRecipe.source}:${selectedRecipe.id}`}
             opened={recipeView === "preview"}
             onClose={closeRecipe}
             onViewRecipe={viewFullRecipe}
             id={selectedRecipe.id}
+            source={selectedRecipe.source}
             title={selectedRecipe.title}
             image={getRecipeImage(selectedRecipe)}
             cuisine={selectedRecipe.cuisine}
+            category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
             dietaryTags={selectedRecipe.dietary_tags}
           />
 
           <FullRecipeModal
+            key={`full:${selectedRecipe.source}:${selectedRecipe.id}`}
             opened={recipeView === "full"}
             onClose={closeRecipe}
             id={selectedRecipe.id}
+            source={selectedRecipe.source}
             title={selectedRecipe.title}
             image={getRecipeImage(selectedRecipe)}
             cuisine={selectedRecipe.cuisine}
+            category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
             dietaryTags={selectedRecipe.dietary_tags}
           />
