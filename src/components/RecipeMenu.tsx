@@ -52,7 +52,6 @@ interface RecipeMenuProps {
   searchQuery: string;
   searchResults: RecipeSummary[];
   searchLoading: boolean;
-  searchLoadError: boolean;
 }
 
 const RECIPES_PER_PAGE = 5;
@@ -94,7 +93,6 @@ export default function RecipeMenu({
   searchQuery,
   searchResults,
   searchLoading,
-  searchLoadError,
 }: RecipeMenuProps) {
   const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
@@ -180,15 +178,6 @@ export default function RecipeMenu({
                 role="status"
               >
                 Searching recipes...
-              </Text>
-            ) : searchLoadError ? (
-              <Text
-                ta="center"
-                py="xl"
-                className={cormorant.className}
-                role="status"
-              >
-                Unable to search additional recipes. Please try again later.
               </Text>
             ) : searchResults.length === 0 ? (
               <Box ta="center" py="xl">

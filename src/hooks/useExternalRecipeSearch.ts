@@ -11,7 +11,6 @@ import type { ExternalRecipeSummary } from "@/lib/recipes/types";
 interface SearchResult {
   query: string;
   recipes: ExternalRecipeSummary[];
-  loadError: boolean;
 }
 
 const SEARCH_DELAY = 400;
@@ -22,7 +21,7 @@ const MAX_SEARCH_LENGTH = 100;
  * Searches for external recipes after the user stops typing.
  *
  * @param query - The user's search.
- * @returns Matching recipes, loading status, and search error status.
+ * @returns Matching recipes and loading status.
  */
 export function useExternalRecipeSearch(query: string) {
   const [result, setResult] = useState<SearchResult | null>(null);
@@ -38,7 +37,6 @@ export function useExternalRecipeSearch(query: string) {
 
   const recipes = currentResult?.recipes ?? [];
   const loading = canSearch && currentResult === null;
-  const loadError = currentResult?.loadError ?? false;
 
   useEffect(() => {
     if (!canSearch) return;
@@ -60,7 +58,6 @@ export function useExternalRecipeSearch(query: string) {
         setResult({
           query: searchQuery,
           recipes,
-          loadError: false,
         });
       } catch {
         if (controller.signal.aborted) return;
@@ -68,7 +65,6 @@ export function useExternalRecipeSearch(query: string) {
         setResult({
           query: searchQuery,
           recipes: [],
-          loadError: true,
         });
       }
     }
@@ -81,5 +77,5 @@ export function useExternalRecipeSearch(query: string) {
     };
   }, [searchQuery, canSearch]);
 
-  return { recipes, loading, loadError };
+  return { recipes, loading };
 }

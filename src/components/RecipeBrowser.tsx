@@ -45,11 +45,8 @@ export default function RecipeBrowser({
 
   const normalizedSearch = search.trim().toLowerCase();
 
-  const {
-    recipes: externalSearchResults,
-    loading: searchLoading,
-    loadError: searchLoadError,
-  } = useExternalRecipeSearch(search);
+  const { recipes: externalSearchResults, loading: searchLoading } =
+    useExternalRecipeSearch(search);
 
   const searchableRecipes = [
     ...new Map(
@@ -188,7 +185,6 @@ export default function RecipeBrowser({
         searchQuery={search.trim()}
         searchResults={searchResults}
         searchLoading={searchLoading}
-        searchLoadError={searchLoadError}
       />
 
       <CreateRecipeModal
