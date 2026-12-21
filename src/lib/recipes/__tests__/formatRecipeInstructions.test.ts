@@ -90,4 +90,16 @@ describe("formatRecipeInstructions", () => {
       "Cook for 5-8 minutes.",
     ]);
   });
+
+  it("keeps standalone headings with the instructions that follow them", () => {
+    const instructions =
+      "Grill the meat.\r\n\r\nPro Tips:\r\nUse a mix of wood and charcoal.\r\nSeason the meat just before grilling.\r\n\r\nServing Suggestions:\r\nServe with chimichurri sauce.";
+
+    expect(formatRecipeInstructions(instructions)).toEqual([
+      "Grill the meat.",
+      "Pro Tips: Use a mix of wood and charcoal.",
+      "Season the meat just before grilling.",
+      "Serving Suggestions: Serve with chimichurri sauce.",
+    ]);
+  });
 });

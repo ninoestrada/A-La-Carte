@@ -68,7 +68,19 @@ export function formatRecipeInstructions(
     .filter(Boolean);
 
   if (steps.length > 1) {
-    return steps;
+    const formattedSteps: string[] = [];
+
+    for (const step of steps) {
+      const previousStep = formattedSteps[formattedSteps.length - 1];
+
+      if (previousStep?.endsWith(":")) {
+        formattedSteps[formattedSteps.length - 1] += ` ${step}`;
+      } else {
+        formattedSteps.push(step);
+      }
+    }
+
+    return formattedSteps;
   }
 
   const segmenter = new Intl.Segmenter("en", {
