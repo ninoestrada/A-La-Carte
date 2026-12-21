@@ -95,11 +95,12 @@ export default function RecipeCarousel({
       {selectedRecipe && (
         <>
           <RecipeModal
-            key={`${selectedRecipe.source}:${selectedRecipe.id}`}
+            key={`preview:${selectedRecipe.source}:${selectedRecipe.id}`}
             opened={recipeView === "preview"}
             onClose={closeRecipe}
             onViewRecipe={viewFullRecipe}
             id={selectedRecipe.id}
+            source={selectedRecipe.source}
             title={selectedRecipe.title}
             image={getRecipeImage(selectedRecipe)}
             cuisine={selectedRecipe.cuisine}
@@ -108,9 +109,11 @@ export default function RecipeCarousel({
           />
 
           <FullRecipeModal
+            key={`full:${selectedRecipe.source}:${selectedRecipe.id}`}
             opened={recipeView === "full"}
             onClose={closeRecipe}
             id={selectedRecipe.id}
+            source={selectedRecipe.source}
             title={selectedRecipe.title}
             image={getRecipeImage(selectedRecipe)}
             cuisine={selectedRecipe.cuisine}

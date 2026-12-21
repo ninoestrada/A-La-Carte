@@ -1,14 +1,23 @@
+/**
+ * À La Carte's full recipe view.
+ * Displays recipe information, ingredients, and cooking instructions.
+ */
+
 "use client";
 
-import { useEffect, useState } from "react";
 import { Box, Divider, Group, Loader, Modal, Stack, Text } from "@mantine/core";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
+import { useEffect, useState } from "react";
 
-import { createClient } from "@/lib/supabase/client";
 import { cormorant, greatVibes } from "@/lib/fonts";
-import { IngredientIllustration } from "./IngredientIllustration";
+import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
+import { formatRecipeInstructions } from "@/lib/recipes/formatRecipeInstructions";
+import type { RecipeSource } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/client";
+
 import Footer from "./Footer";
 import classes from "./FullRecipeModal.module.css";
+import { IngredientIllustration } from "./IngredientIllustration";
 
 interface Ingredient {
   id: string;
@@ -27,6 +36,7 @@ interface FullRecipeModalProps {
   opened: boolean;
   onClose: () => void;
   id: string;
+  source: RecipeSource;
   title: string;
   image: string;
   cuisine: string | null;
@@ -34,28 +44,36 @@ interface FullRecipeModalProps {
   dietaryTags: string[] | null;
 }
 
+interface RecipeDetails {
+  id: string;
+  source: RecipeSource;
+  ingredients: Ingredient[];
+  instructions: Instruction[];
+  loadError: boolean;
+}
+
 const supabase = createClient();
 
+/**
+ * Displays a recipe with its ingredients and cooking instructions.
+ *
+ * @param props - The recipe information and controls for the full recipe view.
+ * @returns The full recipe view.
+ */
 export default function FullRecipeModal({
   opened,
   onClose,
   id,
+  source,
   title,
   image,
   cuisine,
   cookTime,
   dietaryTags,
 }: FullRecipeModalProps) {
-  type RecipeDetails = {
-    id: string;
-    ingredients: Ingredient[];
-    instructions: Instruction[];
-    loadError: boolean;
-  };
-
   const [details, setDetails] = useState<RecipeDetails | null>(null);
 
-  const loading = details?.id !== id;
+  const loading = details?.id !== id || details?.source !== source;
   const loadError = !loading && details.loadError;
   const ingredients = !loading ? details.ingredients : [];
   const instructions = !loading ? details.instructions : [];
@@ -64,48 +82,88 @@ export default function FullRecipeModal({
     if (!opened) return;
 
     let cancelled = false;
+    const controller = new AbortController();
 
+    /**
+     * Loads ingredients and cooking instructions from the selected recipe's source.
+     */
     async function loadRecipe() {
-      const [ingredientsResult, instructionsResult] = await Promise.all([
-        supabase
-          .from("recipe_ingredients")
-          .select("id, name, quantity, unit")
-          .eq("recipe_id", id),
+      try {
+        if (source === "themealdb") {
+          const recipe = await fetchExternalRecipe(id, controller.signal);
 
-        supabase
-          .from("recipe_instructions")
-          .select("id, step_number, instruction")
-          .eq("recipe_id", id)
-          .order("step_number", { ascending: true }),
-      ]);
+          if (cancelled) return;
 
-      if (cancelled) return;
+          setDetails({
+            id,
+            source,
+            ingredients: recipe.recipe_ingredients.map((ingredient, index) => ({
+              id: `${id}-${index}`,
+              name: ingredient.name,
+              quantity: ingredient.quantity,
+              unit: null,
+            })),
+            instructions: formatRecipeInstructions(recipe.instructions).map(
+              (instruction, index) => ({
+                id: `${id}-step-${index + 1}`,
+                step_number: index + 1,
+                instruction,
+              }),
+            ),
+            loadError: false,
+          });
 
-      const hasError = Boolean(
-        ingredientsResult.error || instructionsResult.error,
-      );
+          return;
+        }
 
-      if (hasError) {
-        console.error(
-          "Error loading recipe:",
-          ingredientsResult.error ?? instructionsResult.error,
-        );
+        const [ingredientsResult, instructionsResult] = await Promise.all([
+          supabase
+            .from("recipe_ingredients")
+            .select("id, name, quantity, unit")
+            .eq("recipe_id", id),
+
+          supabase
+            .from("recipe_instructions")
+            .select("id, step_number, instruction")
+            .eq("recipe_id", id)
+            .order("step_number", { ascending: true }),
+        ]);
+
+        if (cancelled) return;
+
+        if (ingredientsResult.error || instructionsResult.error) {
+          throw ingredientsResult.error ?? instructionsResult.error;
+        }
+
+        setDetails({
+          id,
+          source,
+          ingredients: ingredientsResult.data ?? [],
+          instructions: instructionsResult.data ?? [],
+          loadError: false,
+        });
+      } catch (error) {
+        if (cancelled) return;
+
+        console.error("Error loading recipe:", error);
+
+        setDetails({
+          id,
+          source,
+          ingredients: [],
+          instructions: [],
+          loadError: true,
+        });
       }
-
-      setDetails({
-        id,
-        ingredients: hasError ? [] : (ingredientsResult.data ?? []),
-        instructions: hasError ? [] : (instructionsResult.data ?? []),
-        loadError: hasError,
-      });
     }
 
     void loadRecipe();
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [opened, id]);
+  }, [opened, id, source]);
 
   return (
     <Modal
