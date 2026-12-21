@@ -1,6 +1,13 @@
+/**
+ * À La Carte's root layout.
+ * Defines the layout shared across all pages.
+ */
+
+import { createTheme, MantineProvider } from "@mantine/core";
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { MantineProvider, createTheme } from "@mantine/core";
+
 import { cormorant } from "@/lib/fonts";
 
 import "@mantine/core/styles.layer.css";
@@ -36,6 +43,12 @@ export const metadata: Metadata = {
   description: "Discover recipes made for you",
 };
 
+/**
+ * Renders the shared layout for all pages.
+ *
+ * @param children - The content displayed inside the layout.
+ * @returns The root layout.
+ */
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -45,6 +58,7 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
         <MantineProvider theme={theme}>{children}</MantineProvider>
+        <Analytics />
       </body>
     </html>
   );
