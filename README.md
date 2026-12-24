@@ -55,7 +55,7 @@ Inspired by the experience of browsing a restaurant menu, À La Carte combines a
 | [![Mantine][Mantine.com]][Mantine-url] | [![Zod][Zod.com]][Zod-url] |
 | [![GSAP][GSAP.com]][GSAP-url] | [![TheMealDB][TheMealDB.com]][TheMealDB-url] |
 
-**Development & Infrastructure:** [Vercel](https://vercel.com/), [Vercel Analytics](https://vercel.com/analytics), [Google Analytics](https://analytics.google.com/)
+**Development & Infrastructure:** [Vercel](https://vercel.com/), [Vercel Analytics](https://vercel.com/analytics), [Google Analytics](https://analytics.google.com/), [GitHub Actions](https://github.com/features/actions)
 
 <!-- ARCHITECTURE -->
 
@@ -127,6 +127,17 @@ To run the tests locally:
 ```sh
 npm test
 ```
+
+<!-- GROCERY PRICE DATA -->
+
+## 🛒 Grocery Price Data
+
+À La Carte collects grocery prices from two sources:
+
+- [U.S. Bureau of Labor Statistics (BLS)](https://www.bls.gov/): Provides average grocery prices across the United States.
+- [Open Prices by Open Food Facts](https://prices.openfoodfacts.org/): Provides grocery prices contributed by the community under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1.0/).
+
+Prices are stored in Supabase and scheduled to update weekly through GitHub Actions.
 
 <!-- LICENSE -->
 
