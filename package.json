@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint",
-    "test": "vitest run",
-    "test:watch": "vitest"
+  "dev": "next dev",
+  "build": "next build",
+  "start": "next start",
+  "lint": "eslint",
+  "test": "vitest run",
+  "test:watch": "vitest",
+  "update:grocery-prices": "tsx scripts/updateGroceryPrices.ts"
   },
   "dependencies": {
     "@mantine/carousel": "^8.3.6",
@@ -43,6 +44,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.0.1",
     "jsdom": "^31.3.0",
+    "tsx": "^4.23.16",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }
