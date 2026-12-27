@@ -139,6 +139,14 @@ npm test
 
 Prices are stored in Supabase and scheduled to update weekly through GitHub Actions.
 
+### Setting Up Price Updates
+
+To set up weekly price updates for your own copy of À La Carte, create a GitHub environment named `grocery-prices` and allow only the `main` branch.
+
+Add your Supabase project URL as an environment variable named `NEXT_PUBLIC_SUPABASE_URL` and your Supabase secret key as an environment secret named `SUPABASE_SECRET_KEY`.
+
+You can also update prices manually from the Actions tab on GitHub.
+
 <!-- LICENSE -->
 
 ## 📜 License
