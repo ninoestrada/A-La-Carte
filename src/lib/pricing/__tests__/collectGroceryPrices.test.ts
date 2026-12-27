@@ -1,6 +1,6 @@
 /**
  * À La Carte's grocery price collection tests.
- * Verifies price collection, unit conversions, and error handling.
+ * Checks price collection, unit conversions, and error handling.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -55,7 +55,7 @@ describe("collectGroceryPrices", () => {
     vi.unstubAllGlobals();
   });
 
-  it("collects and converts prices from both sources", async () => {
+  it("collects and converts usable prices from both sources", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -77,8 +77,26 @@ describe("collectGroceryPrices", () => {
       )
       .mockResolvedValueOnce(
         Response.json({
-          items: [oliveOilRecord, missingQuantityRecord],
-          total: 2,
+          items: [
+            oliveOilRecord,
+            missingQuantityRecord,
+            { ...oliveOilRecord, id: 4, price: null },
+            { ...oliveOilRecord, id: 5, currency: undefined },
+            { ...oliveOilRecord, id: 6, date: undefined },
+            null,
+            {
+              id: 7,
+              type: "PRODUCT",
+              price: 10,
+              currency: "USD",
+              date: "2026-12-09",
+              product: {
+                product_quantity: 1,
+                product_quantity_unit: "l",
+              },
+            },
+          ],
+          total: 7,
           pages: 1,
         }),
       )
@@ -95,7 +113,7 @@ describe("collectGroceryPrices", () => {
     const result = await collectGroceryPrices();
 
     expect(result.blsPrices).toHaveLength(BLS_INGREDIENTS.length);
-    expect(result.openPrices).toHaveLength(2);
+    expect(result.openPrices).toHaveLength(3);
     expect(result.errors).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
 
@@ -110,6 +128,16 @@ describe("collectGroceryPrices", () => {
     expect(result.openPrices[0].unitPrice).toBeCloseTo(11.79 / 750);
 
     expect(result.openPrices[1]).toMatchObject({
+      sourceId: 7,
+      ingredientName: "olive oil",
+      productName: null,
+      storeName: null,
+      quantity: 1000,
+      unit: "ml",
+      unitPrice: 0.01,
+    });
+
+    expect(result.openPrices[2]).toMatchObject({
       ingredientName: "onions",
       quantity: 1,
       unit: "unit",

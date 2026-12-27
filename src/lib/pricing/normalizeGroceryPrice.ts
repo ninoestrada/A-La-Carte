@@ -33,15 +33,22 @@ export type NormalizedGroceryPrice = {
  * @returns The converted quantity and unit, or null if unavailable.
  */
 function getPriceQuantity(record: OpenPriceRecord): PriceQuantity | null {
-  if (record.price_per === "KILOGRAM") {
-    return { quantity: 1000, unit: "g" };
-  }
+  const pricePer = record.price_per ?? null;
 
   if (record.type === "CATEGORY") {
-    return record.price_per === "UNIT" ? { quantity: 1, unit: "unit" } : null;
+    switch (pricePer) {
+      case "KILOGRAM":
+        return { quantity: 1000, unit: "g" };
+      case "LITER":
+        return { quantity: 1000, unit: "ml" };
+      case "UNIT":
+        return { quantity: 1, unit: "unit" };
+      default:
+        return null;
+    }
   }
 
-  if (record.price_per !== null && record.price_per !== "UNIT") {
+  if (pricePer !== null && pricePer !== "UNIT") {
     return null;
   }
 
@@ -80,7 +87,9 @@ export function normalizeGroceryPrice(
   record: OpenPriceRecord,
   categoryTag: string,
 ): NormalizedGroceryPrice | null {
-  if (record.price <= 0 || record.currency !== "USD") {
+  const { price, currency, date } = record;
+
+  if (typeof price !== "number" || price <= 0 || currency !== "USD" || !date) {
     return null;
   }
 
@@ -96,13 +105,13 @@ export function normalizeGroceryPrice(
     source: "open-prices",
     sourceId: record.id,
     categoryTag,
-    productName: record.product?.product_name ?? record.product_name,
+    productName: record.product?.product_name ?? record.product_name ?? null,
     storeName: record.location?.osm_name ?? null,
-    price: record.price,
+    price,
     quantity,
     unit,
-    unitPrice: record.price / quantity,
-    currency: record.currency,
-    date: record.date,
+    unitPrice: price / quantity,
+    currency,
+    date,
   };
 }

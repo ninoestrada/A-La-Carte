@@ -12,30 +12,36 @@ const openPriceTypeSchema = z.enum(["PRODUCT", "CATEGORY"]);
 const openPriceRecordSchema = z.object({
   id: z.number(),
   type: openPriceTypeSchema,
-  price: z.number(),
-  price_per: z.string().nullable(),
-  currency: z.string(),
-  date: z.string(),
-  category_tag: z.string().nullable(),
-  product_name: z.string().nullable(),
+  price: z.number().nullish(),
+  price_per: z.string().nullish(),
+  currency: z.string().nullish(),
+  date: z.iso.date().nullish(),
+  category_tag: z.string().nullish(),
+  product_name: z.string().nullish(),
   product: z
     .object({
-      product_name: z.string().nullable(),
-      product_quantity: z.number().nullable(),
-      product_quantity_unit: z.string().nullable(),
-      quantity: z.string().nullable(),
+      product_name: z.string().nullish(),
+      product_quantity: z.number().nullish(),
+      product_quantity_unit: z.string().nullish(),
+      quantity: z.string().nullish(),
     })
-    .nullable(),
+    .nullish(),
   location: z
     .object({
-      osm_name: z.string().nullable(),
-      osm_address_country_code: z.string().nullable(),
+      osm_name: z.string().nullish(),
+      osm_address_country_code: z.string().nullish(),
     })
-    .nullable(),
+    .nullish(),
 });
 
 const openPricesResponseSchema = z.object({
-  items: z.array(openPriceRecordSchema),
+  items: z.array(z.unknown()).transform((items) =>
+    items.flatMap((item) => {
+      const result = openPriceRecordSchema.safeParse(item);
+
+      return result.success ? [result.data] : [];
+    }),
+  ),
   total: z.number(),
   pages: z.number(),
 });
