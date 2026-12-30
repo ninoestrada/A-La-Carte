@@ -1,8 +1,11 @@
+/**
+ * À La Carte's recipe creation form.
+ * Allows users to enter recipe details, ingredients, cooking instructions,
+ * and a photo. Validates the information and saves the recipe to Supabase.
+ */
+
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
 import {
   Alert,
   Button,
@@ -17,18 +20,56 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import { cormorant } from "@/lib/fonts";
-import classes from "./CreateRecipeModal.module.css";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 
-function characterCount(value: string) {
-  return [...value.trim()].length;
-}
+import { cormorant } from "@/lib/fonts";
+import { createClient } from "@/lib/supabase/client";
+
+import classes from "./CreateRecipeModal.module.css";
 
 interface CreateRecipeFormProps {
   onSuccess?: (recipeId: string) => void;
   embedded?: boolean;
 }
 
+const ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+const DIETARY_TAGS = [
+  "Vegetarian",
+  "Vegan",
+  "Gluten-Free",
+  "Dairy-Free",
+  "Nut-Free",
+  "Low-Carb",
+  "High-Protein",
+];
+
+const MAX_INGREDIENT_NAME_LENGTH = 60;
+const MAX_INGREDIENT_QUANTITY_LENGTH = 30;
+const MAX_INGREDIENT_UNIT_LENGTH = 30;
+const MAX_INSTRUCTION_LENGTH = 1000;
+const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
+const MAX_SERVINGS = 2147483647;
+const MAX_TITLE_LENGTH = 100;
+
+/**
+ * Counts the characters in a string after removing surrounding whitespace.
+ *
+ * @param value - The text to count.
+ * @returns The number of characters.
+ */
+function countCharacters(value: string): number {
+  return [...value.trim()].length;
+}
+
+/**
+ * Displays the form for creating a recipe and handles saving its information.
+ * The form can appear on its own page or inside a modal.
+ *
+ * @param props - The form settings and optional function called after saving.
+ * @returns The recipe creation form.
+ */
 export default function CreateRecipeForm({
   onSuccess,
   embedded = false,
@@ -37,93 +78,147 @@ export default function CreateRecipeForm({
 
   const [title, setTitle] = useState("");
   const [cuisine, setCuisine] = useState("");
-  const [cookTime, setCookTime] = useState<number | string>("");
+  const [cookTimeMinutes, setCookTimeMinutes] = useState<number | string>("");
+  const [servings, setServings] = useState<number | string>("");
+  const [dietaryTags, setDietaryTags] = useState<string[]>([]);
 
   const [ingredients, setIngredients] = useState([
     { name: "", quantity: "", unit: "" },
   ]);
   const [instructions, setInstructions] = useState([""]);
-  const [dietaryTags, setDietaryTags] = useState<string[]>([]);
+
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+
   const [isSaving, setIsSaving] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+
   const createdRecipeId = useRef<string | null>(null);
   const uploadedPhotoPath = useRef<string | null>(null);
 
-  function addInstruction() {
-    setInstructions([...instructions, ""]);
-  }
+  const isCookTimeValid =
+    cookTimeMinutes === "" ||
+    (typeof cookTimeMinutes === "number" &&
+      Number.isInteger(cookTimeMinutes) &&
+      cookTimeMinutes > 0);
 
-  function removeInstruction(index: number) {
-    setInstructions(instructions.filter((_, i) => i !== index));
-  }
+  const isServingsValid =
+    servings === "" ||
+    (typeof servings === "number" &&
+      Number.isInteger(servings) &&
+      servings > 0 &&
+      servings <= MAX_SERVINGS);
 
-  function updateInstruction(index: number, value: string) {
-    setInstructions(
-      instructions.map((instruction, i) => (i === index ? value : instruction)),
+  const isFormValid =
+    countCharacters(title) > 0 &&
+    countCharacters(title) <= MAX_TITLE_LENGTH &&
+    isCookTimeValid &&
+    isServingsValid &&
+    ingredients.every(
+      (ingredient) =>
+        countCharacters(ingredient.name) > 0 &&
+        countCharacters(ingredient.name) <= MAX_INGREDIENT_NAME_LENGTH &&
+        countCharacters(ingredient.quantity) <=
+          MAX_INGREDIENT_QUANTITY_LENGTH &&
+        countCharacters(ingredient.unit) <= MAX_INGREDIENT_UNIT_LENGTH,
+    ) &&
+    instructions.every(
+      (instruction) =>
+        countCharacters(instruction) > 0 &&
+        countCharacters(instruction) <= MAX_INSTRUCTION_LENGTH,
     );
-  }
 
+  /**
+   * Adds an empty ingredient to the recipe.
+   */
   function addIngredient() {
     setIngredients([...ingredients, { name: "", quantity: "", unit: "" }]);
   }
 
+  /**
+   * Removes an ingredient from the recipe.
+   *
+   * @param index - The position of the ingredient to remove.
+   */
   function removeIngredient(index: number) {
-    setIngredients(ingredients.filter((_, i) => i !== index));
+    setIngredients(
+      ingredients.filter((_, ingredientIndex) => ingredientIndex !== index),
+    );
   }
 
+  /**
+   * Updates the name, quantity, or unit of an ingredient.
+   *
+   * @param index - The position of the ingredient to update.
+   * @param field - The ingredient field to change.
+   * @param value - The new value for the field.
+   */
   function updateIngredient(
     index: number,
     field: "name" | "quantity" | "unit",
     value: string,
   ) {
     setIngredients(
-      ingredients.map((ingredient, i) =>
-        i === index ? { ...ingredient, [field]: value } : ingredient,
+      ingredients.map((ingredient, ingredientIndex) =>
+        ingredientIndex === index
+          ? { ...ingredient, [field]: value }
+          : ingredient,
       ),
     );
   }
 
-  const isCookTimeValid =
-    cookTime === "" ||
-    (typeof cookTime === "number" &&
-      Number.isInteger(cookTime) &&
-      cookTime > 0);
+  /**
+   * Adds an empty cooking instruction to the recipe.
+   */
+  function addInstruction() {
+    setInstructions([...instructions, ""]);
+  }
 
-  const isFormValid =
-    characterCount(title) > 0 &&
-    characterCount(title) <= 100 &&
-    isCookTimeValid &&
-    ingredients.every(
-      (ingredient) =>
-        characterCount(ingredient.name) > 0 &&
-        characterCount(ingredient.name) <= 60 &&
-        characterCount(ingredient.quantity) <= 30 &&
-        characterCount(ingredient.unit) <= 30,
-    ) &&
-    instructions.every(
-      (instruction) =>
-        characterCount(instruction) > 0 && characterCount(instruction) <= 1000,
+  /**
+   * Removes a cooking instruction from the recipe.
+   *
+   * @param index - The position of the instruction to remove.
+   */
+  function removeInstruction(index: number) {
+    setInstructions(
+      instructions.filter((_, instructionIndex) => instructionIndex !== index),
     );
+  }
 
+  /**
+   * Updates the text of a cooking instruction.
+   *
+   * @param index - The position of the instruction to update.
+   * @param value - The new instruction text.
+   */
+  function updateInstruction(index: number, value: string) {
+    setInstructions(
+      instructions.map((instruction, instructionIndex) =>
+        instructionIndex === index ? value : instruction,
+      ),
+    );
+  }
+
+  /**
+   * Checks the selected photo's file type and size before displaying a preview.
+   * Clears the preview when the photo is removed or is invalid.
+   *
+   * @param file - The selected photo, or null if the photo was removed.
+   */
   function handlePhotoChange(file: File | null) {
     if (file) {
-      const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-      const maxSize = 5 * 1024 * 1024;
-
-      if (!allowedTypes.includes(file.type)) {
+      if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
         alert("Please select a JPEG, PNG, or WebP image.");
         setPhoto(null);
-        setPhotoPreview(null);
+        setPhotoPreviewUrl(null);
         return;
       }
 
-      if (file.size > maxSize) {
+      if (file.size > MAX_PHOTO_SIZE) {
         alert("Photo must be smaller than 5 MB.");
         setPhoto(null);
-        setPhotoPreview(null);
+        setPhotoPreviewUrl(null);
         return;
       }
     }
@@ -131,19 +226,25 @@ export default function CreateRecipeForm({
     setPhoto(file);
 
     if (!file) {
-      setPhotoPreview(null);
+      setPhotoPreviewUrl(null);
       return;
     }
 
     const reader = new FileReader();
 
     reader.onload = () => {
-      setPhotoPreview(reader.result as string);
+      setPhotoPreviewUrl(reader.result as string);
     };
 
     reader.readAsDataURL(file);
   }
 
+  /**
+   * Validates and saves the recipe for the signed-in user.
+   * Uploads the selected photo and links it to the saved recipe.
+   * Reuses the saved recipe and uploaded photo when retrying a failed save
+   * to avoid creating duplicate recipes or uploading the same photo twice.
+   */
   async function handleSaveRecipe() {
     if (isSaving) return;
 
@@ -170,71 +271,76 @@ export default function CreateRecipeForm({
       let recipeId = createdRecipeId.current;
 
       if (!recipeId) {
-        const { data, error: saveError } = await supabase.rpc("create_recipe", {
-          p_title: title.trim(),
-          p_cuisine: cuisine.trim() || null,
-          p_cook_time_minutes: cookTime === "" ? null : Number(cookTime),
-          p_dietary_tags: dietaryTags,
-          p_ingredients: ingredients.map((ingredient) => ({
-            name: ingredient.name.trim(),
-            quantity: ingredient.quantity.trim(),
-            unit: ingredient.unit.trim(),
-          })),
-          p_instructions: instructions.map((instruction) => instruction.trim()),
-        });
+        const { data: savedRecipeId, error: recipeSaveError } =
+          await supabase.rpc("create_recipe", {
+            p_title: title.trim(),
+            p_cuisine: cuisine.trim() || null,
+            p_cook_time_minutes:
+              cookTimeMinutes === "" ? null : Number(cookTimeMinutes),
+            p_servings: servings === "" ? null : Number(servings),
+            p_dietary_tags: dietaryTags,
+            p_ingredients: ingredients.map((ingredient) => ({
+              name: ingredient.name.trim(),
+              quantity: ingredient.quantity.trim(),
+              unit: ingredient.unit.trim(),
+            })),
+            p_instructions: instructions.map((instruction) =>
+              instruction.trim(),
+            ),
+          });
 
-        if (saveError) {
-          alert("Failed to save recipe: " + saveError.message);
+        if (recipeSaveError) {
+          alert("Failed to save recipe: " + recipeSaveError.message);
           return;
         }
 
-        if (!data) {
+        if (!savedRecipeId) {
           alert("Recipe was not created.");
           return;
         }
 
-        recipeId = data;
+        recipeId = savedRecipeId;
         createdRecipeId.current = recipeId;
       }
 
       if (photo) {
-        let filePath = uploadedPhotoPath.current;
+        let photoPath = uploadedPhotoPath.current;
 
-        // Avoid uploading the same photo again when retrying a failed save.
-        if (!filePath) {
-          const extension = photo.name.split(".").pop()?.toLowerCase();
+        if (!photoPath) {
+          const fileExtension = photo.name.split(".").pop()?.toLowerCase();
 
-          filePath = `${user.id}/${recipeId}/${crypto.randomUUID()}.${extension}`;
+          photoPath = `${user.id}/${recipeId}/${crypto.randomUUID()}.${fileExtension}`;
 
-          const { error: uploadError } = await supabase.storage
+          const { error: photoUploadError } = await supabase.storage
             .from("recipe-images")
-            .upload(filePath, photo, {
+            .upload(photoPath, photo, {
               contentType: photo.type,
               upsert: false,
             });
 
-          if (uploadError) {
+          if (photoUploadError) {
             alert(
-              "Recipe saved, but photo upload failed: " + uploadError.message,
+              "Recipe saved, but photo upload failed: " +
+                photoUploadError.message,
             );
             return;
           }
 
-          uploadedPhotoPath.current = filePath;
+          uploadedPhotoPath.current = photoPath;
         }
 
-        const { error: updateError } = await supabase
+        const { error: photoLinkError } = await supabase
           .from("recipes")
-          .update({ image_url: filePath })
+          .update({ image_url: photoPath })
           .eq("id", recipeId)
           .eq("user_id", user.id)
           .select("id")
           .single();
 
-        if (updateError) {
+        if (photoLinkError) {
           alert(
             "Photo uploaded, but failed to link it to the recipe: " +
-              updateError.message,
+              photoLinkError.message,
           );
           return;
         }
@@ -274,10 +380,10 @@ export default function CreateRecipeForm({
           value={title}
           onChange={(event) => setTitle(event.currentTarget.value)}
           error={
-            (hasSubmitted || title.length > 0) && characterCount(title) === 0
+            (hasSubmitted || title.length > 0) && countCharacters(title) === 0
               ? "Recipe title is required"
-              : characterCount(title) > 100
-                ? "Recipe title cannot exceed 100 characters"
+              : countCharacters(title) > MAX_TITLE_LENGTH
+                ? `Recipe title cannot exceed ${MAX_TITLE_LENGTH} characters`
                 : undefined
           }
         />
@@ -292,9 +398,9 @@ export default function CreateRecipeForm({
           disabled={isSaving || createdRecipeId.current !== null}
         />
 
-        {photoPreview && (
+        {photoPreviewUrl && (
           <Image
-            src={photoPreview}
+            src={photoPreviewUrl}
             alt="Recipe preview"
             radius="md"
             fit="cover"
@@ -314,8 +420,8 @@ export default function CreateRecipeForm({
           placeholder="e.g. 30"
           min={1}
           allowDecimal={false}
-          value={cookTime}
-          onChange={setCookTime}
+          value={cookTimeMinutes}
+          onChange={setCookTimeMinutes}
           error={
             !isCookTimeValid
               ? "Cooking time must be a positive whole number"
@@ -323,18 +429,26 @@ export default function CreateRecipeForm({
           }
         />
 
+        <NumberInput
+          label="Servings"
+          placeholder="e.g. 4"
+          min={1}
+          max={MAX_SERVINGS}
+          allowDecimal={false}
+          value={servings}
+          onChange={setServings}
+          disabled={isSaving || createdRecipeId.current !== null}
+          error={
+            !isServingsValid
+              ? "Servings must be a valid positive whole number"
+              : undefined
+          }
+        />
+
         <MultiSelect
           label="Dietary Tags"
           placeholder="Select dietary preferences"
-          data={[
-            "Vegetarian",
-            "Vegan",
-            "Gluten-Free",
-            "Dairy-Free",
-            "Nut-Free",
-            "Low-Carb",
-            "High-Protein",
-          ]}
+          data={DIETARY_TAGS}
           value={dietaryTags}
           onChange={setDietaryTags}
           searchable
@@ -356,10 +470,11 @@ export default function CreateRecipeForm({
                 }
                 error={
                   (hasSubmitted || ingredient.name.length > 0) &&
-                  characterCount(ingredient.name) === 0
+                  countCharacters(ingredient.name) === 0
                     ? "Ingredient name is required"
-                    : characterCount(ingredient.name) > 60
-                      ? "Ingredient name cannot exceed 60 characters"
+                    : countCharacters(ingredient.name) >
+                        MAX_INGREDIENT_NAME_LENGTH
+                      ? `Ingredient name cannot exceed ${MAX_INGREDIENT_NAME_LENGTH} characters`
                       : undefined
                 }
               />
@@ -374,8 +489,9 @@ export default function CreateRecipeForm({
                   updateIngredient(index, "quantity", event.currentTarget.value)
                 }
                 error={
-                  characterCount(ingredient.quantity) > 30
-                    ? "Quantity cannot exceed 30 characters"
+                  countCharacters(ingredient.quantity) >
+                  MAX_INGREDIENT_QUANTITY_LENGTH
+                    ? `Quantity cannot exceed ${MAX_INGREDIENT_QUANTITY_LENGTH} characters`
                     : undefined
                 }
               />
@@ -390,8 +506,8 @@ export default function CreateRecipeForm({
                   updateIngredient(index, "unit", event.currentTarget.value)
                 }
                 error={
-                  characterCount(ingredient.unit) > 30
-                    ? "Unit cannot exceed 30 characters"
+                  countCharacters(ingredient.unit) > MAX_INGREDIENT_UNIT_LENGTH
+                    ? `Unit cannot exceed ${MAX_INGREDIENT_UNIT_LENGTH} characters`
                     : undefined
                 }
               />
@@ -434,10 +550,10 @@ export default function CreateRecipeForm({
                 }
                 error={
                   (hasSubmitted || instruction.length > 0) &&
-                  characterCount(instruction) === 0
+                  countCharacters(instruction) === 0
                     ? "Cooking instruction is required"
-                    : characterCount(instruction) > 1000
-                      ? "Cooking instructions cannot exceed 1000 characters"
+                    : countCharacters(instruction) > MAX_INSTRUCTION_LENGTH
+                      ? `Cooking instructions cannot exceed ${MAX_INSTRUCTION_LENGTH} characters`
                       : undefined
                 }
               />

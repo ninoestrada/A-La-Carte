@@ -18,6 +18,7 @@ const localRecipe: LocalRecipeSummary = {
   image_url: "",
   cuisine: "Italian",
   cook_time_minutes: 25,
+  servings: null,
   dietary_tags: null,
   recipe_ingredients: [],
 };
@@ -29,6 +30,7 @@ const externalRecipe: ExternalRecipeSummary = {
   image_url: "",
   cuisine: "Italian",
   cook_time_minutes: null,
+  servings: null,
   dietary_tags: null,
   recipe_ingredients: [],
 };

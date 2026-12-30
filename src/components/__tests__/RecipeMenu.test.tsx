@@ -59,6 +59,7 @@ const externalRecipe: ExternalRecipeDetails = {
   cuisine: "Italian",
   category: "Vegetarian",
   cook_time_minutes: null,
+  servings: null,
   dietary_tags: null,
   estimated_cost: null,
   recipe_ingredients: [
@@ -68,7 +69,6 @@ const externalRecipe: ExternalRecipeDetails = {
     },
   ],
   instructions: "Boil the pasta.\nPrepare the sauce.",
-  servings: null,
   video_url: null,
   source_url: null,
 };
@@ -81,6 +81,7 @@ const localRecipe: LocalRecipeSummary = {
   cuisine: "Italian",
   category: "Vegetarian",
   cook_time_minutes: 30,
+  servings: 4,
   dietary_tags: null,
   estimated_cost: null,
   recipe_ingredients: [],

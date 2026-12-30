@@ -29,6 +29,7 @@ const recipe = {
   cuisine: "British",
   category: "Beef",
   cook_time_minutes: null,
+  servings: null,
   dietary_tags: null,
   estimated_cost: null,
   recipe_ingredients: [],

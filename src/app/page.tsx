@@ -21,26 +21,27 @@ export default async function HomePage() {
       .from("recipes")
       .select(
         `
-            id,
-            title,
-            image_url,
-            cuisine,
-            cook_time_minutes,
-            dietary_tags,
-            recipe_ingredients (
-              name
-            )
-          `,
+          id,
+          title,
+          image_url,
+          cuisine,
+          cook_time_minutes,
+          servings,
+          dietary_tags,
+          recipe_ingredients (
+            name
+          )
+        `,
       )
       .eq("is_public", true)
       .order("created_at", { ascending: false }),
     loadExternalRecipes(),
   ]);
 
-  const { data: recipes, error } = publicRecipesResult;
+  const { data: recipes, error: publicRecipesError } = publicRecipesResult;
 
-  if (error) {
-    return <p>Error loading recipes: {error.message}</p>;
+  if (publicRecipesError) {
+    return <p>Error loading recipes: {publicRecipesError.message}</p>;
   }
 
   const {
@@ -65,6 +66,7 @@ export default async function HomePage() {
           image_url,
           cuisine,
           cook_time_minutes,
+          servings,
           dietary_tags,
           recipe_ingredients (
             name
