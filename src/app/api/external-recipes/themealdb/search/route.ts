@@ -1,10 +1,11 @@
 /**
  * À La Carte's external recipe search.
- * Finds matching recipes from TheMealDB by name, ingredient, cuisine, and category.
+ * Finds matching recipes from TheMealDB and calculates estimated recipe costs.
  */
 
 import { NextResponse } from "next/server";
 
+import { estimateRecipeCosts } from "@/lib/pricing/estimateRecipeCosts";
 import {
   getMealsByCategory,
   getMealsByCuisine,
@@ -12,6 +13,7 @@ import {
   searchMeals,
 } from "@/lib/recipes/themealdb";
 import type { ExternalRecipeSummary } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Searches TheMealDB for matching recipes.
@@ -76,5 +78,20 @@ export async function GET(request: Request) {
     );
   }
 
-  return NextResponse.json([...recipes.values()]);
+  const matchingRecipes = [...recipes.values()];
+
+  if (!matchingRecipes.some((recipe) => recipe.recipe_ingredients.length > 0)) {
+    return NextResponse.json(matchingRecipes);
+  }
+
+  try {
+    const supabase = await createClient();
+    const pricedRecipes = await estimateRecipeCosts(supabase, matchingRecipes);
+
+    return NextResponse.json(pricedRecipes);
+  } catch (error) {
+    console.error("Unable to load recipe pricing:", error);
+
+    return NextResponse.json(matchingRecipes);
+  }
 }

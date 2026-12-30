@@ -1,11 +1,13 @@
 /**
  * À La Carte's TheMealDB recipe API.
- * Retrieves ingredients, instructions, and other recipe details from TheMealDB.
+ * Retrieves recipe details and calculates estimated recipe costs.
  */
 
 import { NextResponse } from "next/server";
 
+import { estimateRecipeCosts } from "@/lib/pricing/estimateRecipeCosts";
 import { getMealById } from "@/lib/recipes/themealdb";
+import { createClient } from "@/lib/supabase/server";
 
 interface RecipeRouteContext {
   params: Promise<{
@@ -34,7 +36,16 @@ export async function GET(request: Request, { params }: RecipeRouteContext) {
       return NextResponse.json({ error: "Recipe not found." }, { status: 404 });
     }
 
-    return NextResponse.json(recipe);
+    try {
+      const supabase = await createClient();
+      const [pricedRecipe] = await estimateRecipeCosts(supabase, [recipe]);
+
+      return NextResponse.json(pricedRecipe);
+    } catch (error) {
+      console.error("Unable to load recipe pricing:", error);
+
+      return NextResponse.json(recipe);
+    }
   } catch (error) {
     console.error("Unable to load TheMealDB recipe:", error);
 

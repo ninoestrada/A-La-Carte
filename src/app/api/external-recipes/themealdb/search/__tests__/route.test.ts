@@ -1,18 +1,27 @@
 /**
  * Tests À La Carte's external recipe search API.
- * Checks combined search results, repeated recipes, and failed requests.
+ * Verifies search results, estimated recipe costs, and failed requests.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { estimateRecipeCosts } from "@/lib/pricing/estimateRecipeCosts";
+import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import {
   getMealsByCategory,
   getMealsByCuisine,
   getMealsByIngredient,
   searchMeals,
 } from "@/lib/recipes/themealdb";
+import type { ExternalRecipeDetails } from "@/lib/recipes/types";
+import { createClient } from "@/lib/supabase/server";
 
 import { GET } from "../route";
+
+vi.mock("@/lib/pricing/estimateRecipeCosts", () => ({
+  estimateRecipeCosts: vi.fn(),
+}));
 
 vi.mock("@/lib/recipes/themealdb", () => ({
   getMealsByCategory: vi.fn(),
@@ -20,6 +29,12 @@ vi.mock("@/lib/recipes/themealdb", () => ({
   getMealsByIngredient: vi.fn(),
   searchMeals: vi.fn(),
 }));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(),
+}));
+
+const SUPABASE_CLIENT = {} as SupabaseClient;
 
 const recipe = {
   id: "52803",
@@ -35,6 +50,37 @@ const recipe = {
   recipe_ingredients: [],
 };
 
+const recipeWithIngredients: ExternalRecipeDetails = {
+  ...recipe,
+  id: "52804",
+  title: "Chicken and Eggs",
+  category: "Chicken",
+  recipe_ingredients: [
+    {
+      name: "Chicken Breast",
+      quantity: "200 g",
+    },
+    {
+      name: "Eggs",
+      quantity: "2",
+    },
+  ],
+  instructions: "Cook the chicken and eggs.",
+  video_url: null,
+  source_url: null,
+};
+
+const COST_ESTIMATE: RecipeCostEstimate = {
+  status: "complete",
+  totalCost: 2.5,
+  knownSubtotal: 2.5,
+  costPerServing: null,
+  servings: null,
+  ingredientCount: 2,
+  pricedIngredientCount: 2,
+  unpricedIngredients: [],
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
 
@@ -42,6 +88,7 @@ beforeEach(() => {
   vi.mocked(getMealsByIngredient).mockResolvedValue([]);
   vi.mocked(getMealsByCuisine).mockResolvedValue([]);
   vi.mocked(getMealsByCategory).mockResolvedValue([]);
+  vi.mocked(createClient).mockResolvedValue(SUPABASE_CLIENT);
 });
 
 describe("External recipe search API", () => {
@@ -106,5 +153,88 @@ describe("External recipe search API", () => {
     );
 
     expect(response.status).toBe(502);
+  });
+
+  it("returns estimated costs for recipes with ingredients", async () => {
+    const pricedRecipe = {
+      ...recipeWithIngredients,
+      estimated_cost: COST_ESTIMATE,
+    };
+
+    vi.mocked(searchMeals).mockResolvedValue([recipeWithIngredients]);
+    vi.mocked(estimateRecipeCosts).mockResolvedValue([pricedRecipe]);
+
+    const response = await GET(
+      new Request(
+        "http://localhost/api/external-recipes/themealdb/search?q=Chicken",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([pricedRecipe]);
+    expect(estimateRecipeCosts).toHaveBeenCalledWith(SUPABASE_CLIENT, [
+      recipeWithIngredients,
+    ]);
+  });
+
+  it("skips pricing when recipes do not contain ingredients", async () => {
+    vi.mocked(getMealsByCategory).mockResolvedValue([recipe]);
+
+    const response = await GET(
+      new Request(
+        "http://localhost/api/external-recipes/themealdb/search?q=Beef",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([recipe]);
+    expect(createClient).not.toHaveBeenCalled();
+    expect(estimateRecipeCosts).not.toHaveBeenCalled();
+  });
+
+  it("prices combined search results without repeating recipes", async () => {
+    const recipeSummary = {
+      ...recipeWithIngredients,
+      recipe_ingredients: [],
+    };
+
+    const pricedRecipe = {
+      ...recipeWithIngredients,
+      estimated_cost: COST_ESTIMATE,
+    };
+
+    vi.mocked(searchMeals).mockResolvedValue([recipeWithIngredients]);
+    vi.mocked(getMealsByCategory).mockResolvedValue([recipeSummary, recipe]);
+    vi.mocked(estimateRecipeCosts).mockResolvedValue([pricedRecipe, recipe]);
+
+    const response = await GET(
+      new Request(
+        "http://localhost/api/external-recipes/themealdb/search?q=Chicken",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([pricedRecipe, recipe]);
+    expect(estimateRecipeCosts).toHaveBeenCalledTimes(1);
+    expect(estimateRecipeCosts).toHaveBeenCalledWith(SUPABASE_CLIENT, [
+      recipeWithIngredients,
+      recipe,
+    ]);
+  });
+
+  it("preserves search results when pricing fails", async () => {
+    vi.mocked(searchMeals).mockResolvedValue([recipeWithIngredients]);
+    vi.mocked(estimateRecipeCosts).mockRejectedValue(
+      new Error("Unable to estimate recipe costs."),
+    );
+
+    const response = await GET(
+      new Request(
+        "http://localhost/api/external-recipes/themealdb/search?q=Chicken",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([recipeWithIngredients]);
   });
 });

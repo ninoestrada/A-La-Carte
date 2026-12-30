@@ -4,6 +4,7 @@
  */
 
 import RecipeBrowser from "@/components/RecipeBrowser";
+import { estimateRecipeCosts } from "@/lib/pricing/estimateRecipeCosts";
 import { loadExternalRecipes } from "@/lib/recipes/externalRecipes";
 import type { LocalRecipeSummary } from "@/lib/recipes/types";
 import { createClient } from "@/lib/supabase/server";
@@ -29,7 +30,9 @@ export default async function HomePage() {
           servings,
           dietary_tags,
           recipe_ingredients (
-            name
+            name,
+            quantity,
+            unit
           )
         `,
       )
@@ -69,7 +72,9 @@ export default async function HomePage() {
           servings,
           dietary_tags,
           recipe_ingredients (
-            name
+            name,
+            quantity,
+            unit
           )
         `,
       )
@@ -93,12 +98,20 @@ export default async function HomePage() {
     source: "local",
   }));
 
-  const allRecipes = [...publicRecipes, ...externalRecipesResult.recipes];
+  const pricedRecipes = await estimateRecipeCosts(supabase, [
+    ...publicRecipes,
+    ...myRecipes,
+  ]);
+
+  const pricedPublicRecipes = pricedRecipes.slice(0, publicRecipes.length);
+  const pricedMyRecipes = pricedRecipes.slice(publicRecipes.length);
+
+  const allRecipes = [...pricedPublicRecipes, ...externalRecipesResult.recipes];
 
   return (
     <RecipeBrowser
       recipes={allRecipes}
-      myRecipes={myRecipes}
+      myRecipes={pricedMyRecipes}
       isSignedIn={!!user}
       myRecipesLoadError={myRecipesLoadError}
     />
