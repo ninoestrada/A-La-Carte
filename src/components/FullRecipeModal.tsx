@@ -1,6 +1,6 @@
 /**
  * À La Carte's full recipe view.
- * Displays recipe information, ingredients, cooking instructions, and videos.
+ * Displays recipe information, estimated costs, ingredients, cooking instructions, and videos.
  */
 
 "use client";
@@ -19,6 +19,7 @@ import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 
 import { cormorant, greatVibes } from "@/lib/fonts";
+import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
 import { formatRecipeInstructions } from "@/lib/recipes/formatRecipeInstructions";
 import { getRecipeDisplayTags } from "@/lib/recipes/getRecipeDisplayTags";
@@ -26,8 +27,10 @@ import type { RecipeSource } from "@/lib/recipes/types";
 import { createClient } from "@/lib/supabase/client";
 
 import Footer from "./Footer";
-import classes from "./FullRecipeModal.module.css";
 import { IngredientIllustration } from "./IngredientIllustration";
+import RecipeCost from "./RecipeCost";
+
+import classes from "./FullRecipeModal.module.css";
 
 interface Ingredient {
   id: string;
@@ -52,7 +55,9 @@ interface FullRecipeModalProps {
   cuisine: string | null;
   category?: string | null;
   cookTime: number | null;
+  servings: number | null;
   dietaryTags: string[] | null;
+  estimatedCost?: RecipeCostEstimate | null;
 }
 
 interface RecipeDetails {
@@ -62,7 +67,9 @@ interface RecipeDetails {
   instructions: Instruction[];
   cuisine?: string | null;
   category?: string | null;
+  servings?: number | null;
   dietaryTags?: string[] | null;
+  estimatedCost?: RecipeCostEstimate | null;
   videoUrl?: string | null;
   loadError: boolean;
 }
@@ -107,7 +114,7 @@ function getYouTubeEmbedUrl(
 }
 
 /**
- * Displays a recipe with its ingredients, cooking instructions, and video.
+ * Displays a recipe with its estimated costs, ingredients, cooking instructions, and video.
  *
  * @param props - The recipe information and controls for the full recipe view.
  * @returns The full recipe view.
@@ -122,7 +129,9 @@ export default function FullRecipeModal({
   cuisine,
   category,
   cookTime,
+  servings,
   dietaryTags,
+  estimatedCost,
 }: FullRecipeModalProps) {
   const [details, setDetails] = useState<RecipeDetails | null>(null);
 
@@ -137,10 +146,20 @@ export default function FullRecipeModal({
   const recipeCategory =
     !loading && !loadError ? (details.category ?? category) : category;
 
+  const recipeServings =
+    source === "themealdb" && !loading && !loadError
+      ? (details.servings ?? null)
+      : servings;
+
   const recipeDietaryTags =
     !loading && !loadError && details.dietaryTags !== undefined
       ? details.dietaryTags
       : dietaryTags;
+
+  const recipeEstimatedCost =
+    source === "themealdb" && !loading && !loadError
+      ? details.estimatedCost
+      : estimatedCost;
 
   const videoUrl = !loading && !loadError ? details.videoUrl : null;
 
@@ -158,7 +177,7 @@ export default function FullRecipeModal({
     const controller = new AbortController();
 
     /**
-     * Loads recipe information, ingredients, cooking instructions, and videos.
+     * Loads recipe information, estimated costs, ingredients, cooking instructions, and videos.
      */
     async function loadRecipe() {
       try {
@@ -185,7 +204,9 @@ export default function FullRecipeModal({
             ),
             cuisine: recipe.cuisine,
             category: recipe.category,
+            servings: recipe.servings,
             dietaryTags: recipe.dietary_tags,
+            estimatedCost: recipe.estimated_cost,
             videoUrl: recipe.video_url,
             loadError: false,
           });
@@ -305,6 +326,13 @@ export default function FullRecipeModal({
               {cookTime !== null && (
                 <Text className={cormorant.className}>{cookTime} min</Text>
               )}
+
+              {recipeServings !== null && (
+                <Text className={cormorant.className}>
+                  {recipeServings}{" "}
+                  {recipeServings === 1 ? "serving" : "servings"}
+                </Text>
+              )}
             </Group>
 
             {recipeDisplayTags.length > 0 && (
@@ -315,6 +343,10 @@ export default function FullRecipeModal({
                   </span>
                 ))}
               </Group>
+            )}
+
+            {(source !== "themealdb" || !loading) && (
+              <RecipeCost estimate={recipeEstimatedCost} />
             )}
           </Box>
 

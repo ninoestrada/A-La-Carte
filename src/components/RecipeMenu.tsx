@@ -73,8 +73,8 @@ const greatVibes = Great_Vibes({
 /**
  * Formats the estimated recipe cost for the menu.
  *
- * @param estimate - The estimated recipe costs.
- * @returns The formatted total cost or a dash if unavailable.
+ * @param estimate - The estimated recipe cost.
+ * @returns The rounded cost or a dash if unavailable.
  */
 function formatEstimatedCost(
   estimate: RecipeCostEstimate | null | undefined,
@@ -83,7 +83,13 @@ function formatEstimatedCost(
     return "—";
   }
 
-  return `$${Math.round(estimate.totalCost)}`;
+  const roundedCost = Math.round(estimate.totalCost);
+
+  if (estimate.totalCost > 0 && roundedCost === 0) {
+    return "<1";
+  }
+
+  return String(roundedCost);
 }
 
 /**
@@ -389,7 +395,9 @@ export default function RecipeMenu({
             cuisine={selectedRecipe.cuisine}
             category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
+            servings={selectedRecipe.servings}
             dietaryTags={selectedRecipe.dietary_tags}
+            estimatedCost={selectedRecipe.estimated_cost}
           />
 
           <FullRecipeModal
@@ -403,7 +411,9 @@ export default function RecipeMenu({
             cuisine={selectedRecipe.cuisine}
             category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
+            servings={selectedRecipe.servings}
             dietaryTags={selectedRecipe.dietary_tags}
+            estimatedCost={selectedRecipe.estimated_cost}
           />
         </>
       )}

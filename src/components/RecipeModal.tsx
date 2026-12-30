@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe preview.
- * Displays recipe information, ingredients, and recipe actions.
+ * Displays recipe information, estimated costs, ingredients, and recipe actions.
  */
 
 "use client";
@@ -28,12 +28,15 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { cormorant } from "@/lib/fonts";
+import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { fetchExternalRecipe } from "@/lib/recipes/fetchExternalRecipe";
 import { getRecipeDisplayTags } from "@/lib/recipes/getRecipeDisplayTags";
 import type { ExternalRecipeDetails, RecipeSource } from "@/lib/recipes/types";
 import { createClient } from "@/lib/supabase/client";
 
 import { IngredientIllustration } from "./IngredientIllustration";
+import RecipeCost from "./RecipeCost";
+
 import classes from "./RecipeModal.module.css";
 
 interface Ingredient {
@@ -54,7 +57,9 @@ interface RecipeModalProps {
   cuisine: string | null;
   category?: string | null;
   cookTime: number | null;
+  servings: number | null;
   dietaryTags: string[] | null;
+  estimatedCost?: RecipeCostEstimate | null;
   onViewRecipe?: () => void;
 }
 
@@ -63,7 +68,7 @@ type Reaction = "dislike" | "like" | "love" | null;
 const supabase = createClient();
 
 /**
- * Displays a recipe preview with its ingredients and available actions.
+ * Displays a recipe preview with its estimated costs, ingredients, and available actions.
  *
  * @param props - The recipe information and controls for the preview.
  * @returns The recipe preview.
@@ -80,7 +85,9 @@ export default function RecipeModal({
   cuisine,
   category,
   cookTime,
+  servings,
   dietaryTags,
+  estimatedCost,
 }: RecipeModalProps) {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [externalRecipe, setExternalRecipe] =
@@ -98,9 +105,17 @@ export default function RecipeModal({
 
   const recipeCategory = loadedExternalRecipe?.category ?? category;
 
+  const recipeServings = loadedExternalRecipe
+    ? loadedExternalRecipe.servings
+    : servings;
+
   const recipeDietaryTags = loadedExternalRecipe
     ? loadedExternalRecipe.dietary_tags
     : dietaryTags;
+
+  const recipeEstimatedCost = loadedExternalRecipe
+    ? loadedExternalRecipe.estimated_cost
+    : estimatedCost;
 
   const recipeDisplayTags = getRecipeDisplayTags(
     recipeCategory,
@@ -372,12 +387,22 @@ export default function RecipeModal({
             <Text className={classes.recipeMetadata}>{cookTime} min</Text>
           )}
 
+          {recipeServings !== null && (
+            <Text className={classes.recipeMetadata}>
+              {recipeServings} {recipeServings === 1 ? "serving" : "servings"}
+            </Text>
+          )}
+
           {recipeDisplayTags.map((tag) => (
             <Text key={tag} className={classes.recipeMetadata}>
               {tag}
             </Text>
           ))}
         </Group>
+
+        {(source !== "themealdb" ||
+          loadedExternalRecipe ||
+          ingredientsError) && <RecipeCost estimate={recipeEstimatedCost} />}
 
         <Divider className={classes.divider} />
 

@@ -106,7 +106,9 @@ export default function RecipeCarousel({
             cuisine={selectedRecipe.cuisine}
             category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
+            servings={selectedRecipe.servings}
             dietaryTags={selectedRecipe.dietary_tags}
+            estimatedCost={selectedRecipe.estimated_cost}
           />
 
           <FullRecipeModal
@@ -120,7 +122,9 @@ export default function RecipeCarousel({
             cuisine={selectedRecipe.cuisine}
             category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
+            servings={selectedRecipe.servings}
             dietaryTags={selectedRecipe.dietary_tags}
+            estimatedCost={selectedRecipe.estimated_cost}
           />
         </>
       )}

@@ -1,6 +1,6 @@
 /**
  * À La Carte's individual recipe page.
- * Displays a recipe's details, photo, ingredients, and cooking instructions.
+ * Displays a recipe's details, estimated costs, photo, ingredients, and cooking instructions.
  */
 
 import {
@@ -15,7 +15,11 @@ import {
 import Link from "next/link";
 
 import { IngredientIllustration } from "@/components/IngredientIllustration";
+import RecipeCost from "@/components/RecipeCost";
 import { cormorant, greatVibes } from "@/lib/fonts";
+import { calculateRecipeCost } from "@/lib/pricing/estimateRecipeCost";
+import { retrieveGroceryPrices } from "@/lib/pricing/retrieveGroceryPrices";
+import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { createClient } from "@/lib/supabase/server";
 
 import classes from "./page.module.css";
@@ -27,7 +31,7 @@ interface RecipePageProps {
 }
 
 /**
- * Loads a recipe and displays its details, ingredients, and instructions.
+ * Loads a recipe and displays its details, estimated costs, ingredients, and instructions.
  *
  * @param props - Contains the ID of the recipe to display.
  * @returns The recipe page or a message if the recipe cannot be loaded.
@@ -69,6 +73,18 @@ export default async function RecipePage({ params }: RecipePageProps) {
         <Text ta="center">Recipe not found.</Text>
       </main>
     );
+  }
+
+  let estimatedCost: RecipeCostEstimate | null = null;
+
+  if (ingredients && ingredients.length > 0) {
+    try {
+      const prices = await retrieveGroceryPrices(supabase);
+
+      estimatedCost = calculateRecipeCost(ingredients, prices, recipe.servings);
+    } catch (error) {
+      console.error("Unable to estimate recipe cost:", error);
+    }
   }
 
   const recipeImageUrl = recipe.image_url
@@ -125,6 +141,8 @@ export default async function RecipePage({ params }: RecipePageProps) {
                 ))}
               </Group>
             )}
+
+            <RecipeCost estimate={estimatedCost} />
           </Box>
 
           {recipeImageUrl && (

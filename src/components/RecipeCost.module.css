@@ -1,0 +1,59 @@
+/**
+ * Styles for the recipe cost display.
+ * Includes the cost layout, labels, amounts, and responsive spacing.
+ */
+
+/* ---------------------------------------- Cost Layout ---------------------------------------- */
+
+.recipeCost {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 16px 0;
+  color: #302820;
+  text-align: center;
+}
+
+/* ---------------------------------------- Cost Typography ---------------------------------------- */
+
+.costLabel {
+  color: #786e63;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.costAmount {
+  font-size: 32px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.costDetail {
+  color: #786e63;
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 400;
+}
+
+/* ---------------------------------------- Responsive Styles ---------------------------------------- */
+
+@media (max-width: 600px) {
+  .recipeCost {
+    padding: 12px 0;
+  }
+
+  .costLabel {
+    font-size: 15px;
+  }
+
+  .costAmount {
+    font-size: 28px;
+  }
+
+  .costDetail {
+    font-size: 13px;
+  }
+}
