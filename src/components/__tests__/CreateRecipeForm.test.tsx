@@ -1,13 +1,23 @@
 /**
  * À La Carte's recipe creation form tests.
- * Checks recipe validation, draft restoration, automatic saving, and recipe submission.
+ * Tests form validation, draft saving and restoration, sign-in, and recipe submission.
  */
 
 import { MantineProvider } from "@mantine/core";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { RecipeDraft } from "@/lib/recipes/recipeDraft";
+import {
+  createRecipeDraftPhoto,
+  restoreRecipeDraftPhoto,
+  type RecipeDraft,
+} from "@/lib/recipes/recipeDraft";
 
 import CreateRecipeForm from "../CreateRecipeForm";
 
@@ -16,12 +26,14 @@ const {
   getUserMock,
   pushMock,
   saveDraftMock,
+  signInWithOAuthMock,
   useRecipeDraftMock,
 } = vi.hoisted(() => ({
   createRecipeMock: vi.fn(),
   getUserMock: vi.fn(),
   pushMock: vi.fn(),
   saveDraftMock: vi.fn(),
+  signInWithOAuthMock: vi.fn(),
   useRecipeDraftMock: vi.fn(),
 }));
 
@@ -49,6 +61,7 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     auth: {
       getUser: getUserMock,
+      signInWithOAuth: signInWithOAuthMock,
     },
     rpc: createRecipeMock,
   }),
@@ -89,6 +102,14 @@ beforeEach(() => {
   });
 
   saveDraftMock.mockResolvedValue(true);
+
+  signInWithOAuthMock.mockResolvedValue({
+    data: {
+      provider: "google",
+      url: "https://example.com/oauth",
+    },
+    error: null,
+  });
 
   useRecipeDraftMock.mockReturnValue({
     draftState: {
@@ -141,6 +162,34 @@ function setRestoredDraft(draft: RecipeDraft) {
       status: "ready",
       draftId: DRAFT_ID,
       userId: USER_ID,
+      draft,
+    },
+    draftSaveError: null,
+    saveDraft: saveDraftMock,
+  });
+}
+
+/**
+ * Sets the authentication status and recipe draft for a signed-out user.
+ *
+ * @param draft - The saved recipe draft, or null if no draft exists.
+ */
+function setGuestDraft(draft: RecipeDraft | null = null) {
+  getUserMock.mockResolvedValue({
+    data: {
+      user: null,
+    },
+    error: {
+      name: "AuthSessionMissingError",
+      message: "Auth session missing.",
+    },
+  });
+
+  useRecipeDraftMock.mockReturnValue({
+    draftState: {
+      status: "ready",
+      draftId: DRAFT_ID,
+      userId: null,
       draft,
     },
     draftSaveError: null,
@@ -533,6 +582,305 @@ describe("CreateRecipeForm", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "Your recipe draft could not be saved.",
       );
+    });
+  });
+
+  describe("Sign-in before recipe creation", () => {
+    it("saves the latest unfinished recipe before starting Google sign-in", async () => {
+      const photo = new File(["recipe photo"], "pasta.png", {
+        type: "image/png",
+      });
+
+      const draft = createTestDraft({
+        userId: null,
+        ingredients: [
+          { name: "Flour", quantity: "2", unit: "cups" },
+          { name: "", quantity: "", unit: "" },
+        ],
+        instructions: ["Prepare the pasta.", ""],
+        photo: createRecipeDraftPhoto(photo),
+      });
+
+      setGuestDraft(draft);
+
+      renderRecipeForm();
+
+      const titleInput = await screen.findByRole("textbox", {
+        name: "Recipe Title",
+      });
+
+      fireEvent.change(titleInput, {
+        target: { value: "Fresh Homemade Pasta" },
+      });
+
+      await waitFor(() => {
+        expect(saveDraftMock).toHaveBeenCalled();
+      });
+
+      saveDraftMock.mockClear();
+
+      let resolveDraftSave!: (saved: boolean) => void;
+
+      const pendingDraftSave = new Promise<boolean>((resolve) => {
+        resolveDraftSave = resolve;
+      });
+
+      saveDraftMock.mockReturnValueOnce(pendingDraftSave);
+
+      const signInButton = screen.getByRole("button", {
+        name: "Sign In to Save Recipe",
+      });
+
+      fireEvent.click(signInButton);
+
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+
+      expect(saveDraftMock).toHaveBeenCalledWith({
+        title: "Fresh Homemade Pasta",
+        cuisine: draft.cuisine,
+        cookTimeMinutes: draft.cookTimeMinutes,
+        servings: draft.servings,
+        dietaryTags: draft.dietaryTags,
+        ingredients: draft.ingredients,
+        instructions: draft.instructions,
+        photo: expect.anything(),
+      });
+
+      const savedPhoto = restoreRecipeDraftPhoto(
+        saveDraftMock.mock.calls[0][0].photo,
+      );
+
+      expect(savedPhoto).toMatchObject({
+        name: photo.name,
+        type: photo.type,
+        size: photo.size,
+      });
+
+      expect(signInWithOAuthMock).not.toHaveBeenCalled();
+      expect(createRecipeMock).not.toHaveBeenCalled();
+
+      expect(titleInput).toBeDisabled();
+      expect(signInButton).toBeDisabled();
+
+      expect(
+        screen.getByRole("button", { name: "+ Add Ingredient" }),
+      ).toBeDisabled();
+
+      expect(screen.getByRole("button", { name: "+ Add Step" })).toBeDisabled();
+
+      fireEvent.click(signInButton);
+
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveDraftSave(true);
+      });
+
+      await waitFor(() => {
+        expect(signInWithOAuthMock).toHaveBeenCalledWith({
+          provider: "google",
+          options: {
+            redirectTo: `${window.location.origin}/auth/callback`,
+          },
+        });
+      });
+
+      expect(signInWithOAuthMock).toHaveBeenCalledTimes(1);
+      expect(createRecipeMock).not.toHaveBeenCalled();
+      expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it("prevents sign-in when the recipe draft cannot be saved", async () => {
+      setGuestDraft(
+        createTestDraft({
+          userId: null,
+          title: "Homemade Pasta",
+        }),
+      );
+
+      saveDraftMock.mockResolvedValueOnce(false);
+
+      renderRecipeForm();
+
+      const signInButton = await screen.findByRole("button", {
+        name: "Sign In to Save Recipe",
+      });
+
+      fireEvent.click(signInButton);
+
+      expect(
+        await screen.findByText(
+          "Your recipe draft could not be saved. Please keep this form open and try again before signing in.",
+        ),
+      ).toBeInTheDocument();
+
+      expect(signInWithOAuthMock).not.toHaveBeenCalled();
+      expect(createRecipeMock).not.toHaveBeenCalled();
+
+      expect(screen.getByRole("textbox", { name: "Recipe Title" })).toHaveValue(
+        "Homemade Pasta",
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "Recipe Title" }),
+      ).toBeEnabled();
+
+      expect(signInButton).toBeEnabled();
+    });
+
+    it("preserves the recipe and allows another attempt when sign-in fails", async () => {
+      setGuestDraft(
+        createTestDraft({
+          userId: null,
+          title: "Homemade Pasta",
+        }),
+      );
+
+      signInWithOAuthMock.mockResolvedValueOnce({
+        data: {
+          provider: "google",
+          url: null,
+        },
+        error: new Error("Unable to sign in."),
+      });
+
+      renderRecipeForm();
+
+      const signInButton = await screen.findByRole("button", {
+        name: "Sign In to Save Recipe",
+      });
+
+      fireEvent.click(signInButton);
+
+      expect(
+        await screen.findByText(
+          "Unable to sign in. Your recipe draft is saved. Please try again.",
+        ),
+      ).toBeInTheDocument();
+
+      expect(screen.getByRole("textbox", { name: "Recipe Title" })).toHaveValue(
+        "Homemade Pasta",
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "Recipe Title" }),
+      ).toBeEnabled();
+
+      expect(signInButton).toBeEnabled();
+      expect(createRecipeMock).not.toHaveBeenCalled();
+
+      fireEvent.click(signInButton);
+
+      await waitFor(() => {
+        expect(signInWithOAuthMock).toHaveBeenCalledTimes(2);
+      });
+
+      expect(saveDraftMock).toHaveBeenCalledTimes(2);
+      expect(createRecipeMock).not.toHaveBeenCalled();
+    });
+
+    it("does not start sign-in if the form is closed while the draft is saving", async () => {
+      setGuestDraft(createTestDraft({ userId: null }));
+
+      let resolveDraftSave!: (saved: boolean) => void;
+
+      const pendingDraftSave = new Promise<boolean>((resolve) => {
+        resolveDraftSave = resolve;
+      });
+
+      saveDraftMock.mockReturnValueOnce(pendingDraftSave);
+
+      const { unmount } = renderRecipeForm();
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Sign In to Save Recipe",
+        }),
+      );
+
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+      expect(signInWithOAuthMock).not.toHaveBeenCalled();
+
+      unmount();
+
+      await act(async () => {
+        resolveDraftSave(true);
+      });
+
+      expect(signInWithOAuthMock).not.toHaveBeenCalled();
+      expect(createRecipeMock).not.toHaveBeenCalled();
+    });
+
+    it("prevents guest sign-in when draft storage is unavailable", async () => {
+      setGuestDraft();
+
+      useRecipeDraftMock.mockReturnValue({
+        draftState: {
+          status: "unavailable",
+          message: "Your recipe draft could not be loaded.",
+        },
+        draftSaveError: null,
+        saveDraft: saveDraftMock,
+      });
+
+      renderRecipeForm();
+
+      const signInButton = await screen.findByRole("button", {
+        name: "Sign In to Save Recipe",
+      });
+
+      fireEvent.click(signInButton);
+
+      expect(
+        await screen.findByText(
+          "Your recipe draft could not be saved. Please keep this form open and try again before signing in.",
+        ),
+      ).toBeInTheDocument();
+
+      expect(signInWithOAuthMock).not.toHaveBeenCalled();
+      expect(createRecipeMock).not.toHaveBeenCalled();
+      expect(saveDraftMock).not.toHaveBeenCalled();
+    });
+
+    it("allows a signed-in user to save a recipe when draft storage is unavailable", async () => {
+      useRecipeDraftMock.mockReturnValue({
+        draftState: {
+          status: "unavailable",
+          message: "Your recipe draft could not be loaded.",
+        },
+        draftSaveError: null,
+        saveDraft: saveDraftMock,
+      });
+
+      renderRecipeForm();
+
+      await fillRequiredRecipeFields();
+
+      const saveButton = screen.getByRole("button", {
+        name: "Save Recipe",
+      });
+
+      await waitFor(() => {
+        expect(saveButton).toBeEnabled();
+      });
+
+      fireEvent.click(saveButton);
+
+      await waitFor(() => {
+        expect(createRecipeMock).toHaveBeenCalledWith(
+          "create_recipe",
+          expect.objectContaining({
+            p_title: "Homemade Pasta",
+          }),
+        );
+      });
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledWith("/recipes/recipe-1");
+      });
+
+      expect(signInWithOAuthMock).not.toHaveBeenCalled();
+      expect(saveDraftMock).not.toHaveBeenCalled();
     });
   });
 });

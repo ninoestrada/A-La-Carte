@@ -10,25 +10,39 @@ import {
   Button,
   Container,
   FileInput,
-  Grid,
   Image,
   MultiSelect,
   NumberInput,
   Stack,
   Text,
-  Textarea,
   TextInput,
 } from "@mantine/core";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useRecipeDraft } from "@/hooks/useRecipeDraft";
+import { useRecipeDraftSignIn } from "@/hooks/useRecipeDraftSignIn";
 import { cormorant } from "@/lib/fonts";
 import {
   createRecipeDraftPhoto,
   restoreRecipeDraftPhoto,
 } from "@/lib/recipes/recipeDraft";
+import {
+  countCharacters,
+  MAX_INGREDIENT_NAME_LENGTH,
+  MAX_INGREDIENT_QUANTITY_LENGTH,
+  MAX_INGREDIENT_UNIT_LENGTH,
+  MAX_INSTRUCTION_LENGTH,
+  MAX_PHOTO_SIZE,
+  MAX_SERVINGS,
+  MAX_TITLE_LENGTH,
+} from "@/lib/recipes/recipeFormValidation";
 import { createClient } from "@/lib/supabase/client";
+
+import {
+  RecipeIngredientFields,
+  RecipeInstructionFields,
+} from "./RecipeFormSections";
 
 import classes from "./CreateRecipeModal.module.css";
 
@@ -48,24 +62,6 @@ const DIETARY_TAGS = [
   "Low-Carb",
   "High-Protein",
 ];
-
-const MAX_INGREDIENT_NAME_LENGTH = 60;
-const MAX_INGREDIENT_QUANTITY_LENGTH = 30;
-const MAX_INGREDIENT_UNIT_LENGTH = 30;
-const MAX_INSTRUCTION_LENGTH = 1000;
-const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
-const MAX_SERVINGS = 2147483647;
-const MAX_TITLE_LENGTH = 100;
-
-/**
- * Counts the characters in a string after removing surrounding whitespace.
- *
- * @param value - The text to count.
- * @returns The number of characters.
- */
-function countCharacters(value: string): number {
-  return [...value.trim()].length;
-}
 
 /**
  * Displays the recipe creation form and handles restoring and saving recipes.
@@ -137,6 +133,48 @@ export default function CreateRecipeForm({
         countCharacters(instruction) <= MAX_INSTRUCTION_LENGTH,
     );
 
+  /**
+   * Collects the current recipe information and photo for draft storage.
+   *
+   * @returns The current recipe draft fields.
+   */
+  const getDraftFields = useCallback(
+    () => ({
+      title,
+      cuisine,
+      cookTimeMinutes,
+      servings,
+      dietaryTags,
+      ingredients,
+      instructions,
+      photo: createRecipeDraftPhoto(photo),
+    }),
+    [
+      cookTimeMinutes,
+      cuisine,
+      dietaryTags,
+      ingredients,
+      instructions,
+      photo,
+      servings,
+      title,
+    ],
+  );
+
+  const {
+    isGuest,
+    isCheckingAuth,
+    isSigningIn,
+    isSignInPending,
+    markSignedOut,
+    handleSignIn,
+  } = useRecipeDraftSignIn({
+    draftState,
+    preserveDraft: () => saveDraft(getDraftFields()),
+    isSaving,
+    onError: setFormError,
+  });
+
   useEffect(() => {
     if (draftState.status === "loading") {
       return;
@@ -178,29 +216,13 @@ export default function CreateRecipeForm({
       return;
     }
 
-    void saveDraft({
-      title,
-      cuisine,
-      cookTimeMinutes,
-      servings,
-      dietaryTags,
-      ingredients,
-      instructions,
-      photo: createRecipeDraftPhoto(photo),
-    });
+    void saveDraft(getDraftFields());
   }, [
-    cookTimeMinutes,
-    cuisine,
-    dietaryTags,
     draftState.status,
+    getDraftFields,
     hasEditedDraft,
     hasRestoredDraft,
-    ingredients,
-    instructions,
-    photo,
     saveDraft,
-    servings,
-    title,
   ]);
 
   /**
@@ -312,7 +334,7 @@ export default function CreateRecipeForm({
    * to avoid creating duplicate recipes or uploading the same photo twice.
    */
   async function handleSaveRecipe() {
-    if (isSaving) return;
+    if (isSaving || isSignInPending()) return;
 
     setFormError(null);
     setHasSubmitted(true);
@@ -330,7 +352,22 @@ export default function CreateRecipeForm({
       } = await supabase.auth.getUser();
 
       if (authError || !user) {
+        if (
+          draftState.status === "unavailable" &&
+          !user &&
+          (!authError || authError.name === "AuthSessionMissingError")
+        ) {
+          markSignedOut();
+        }
+
         setFormError("Please sign in to create a recipe.");
+        return;
+      }
+
+      if (draftState.status === "ready" && draftState.userId !== user.id) {
+        setFormError(
+          "Your account has changed. Please reopen the recipe form before saving.",
+        );
         return;
       }
 
@@ -464,6 +501,7 @@ export default function CreateRecipeForm({
           placeholder="e.g. Spaghetti Carbonara"
           required
           value={title}
+          disabled={isSigningIn}
           onChange={(event) => {
             setHasEditedDraft(true);
             setTitle(event.currentTarget.value);
@@ -484,7 +522,7 @@ export default function CreateRecipeForm({
           value={photo}
           onChange={handlePhotoChange}
           clearable
-          disabled={isSaving || createdRecipeId.current !== null}
+          disabled={isSaving || isSigningIn || createdRecipeId.current !== null}
         />
 
         {photoPreviewUrl && (
@@ -501,6 +539,7 @@ export default function CreateRecipeForm({
           label="Cuisine"
           placeholder="e.g. Italian"
           value={cuisine}
+          disabled={isSigningIn}
           onChange={(event) => {
             setHasEditedDraft(true);
             setCuisine(event.currentTarget.value);
@@ -513,6 +552,7 @@ export default function CreateRecipeForm({
           min={1}
           allowDecimal={false}
           value={cookTimeMinutes}
+          disabled={isSigningIn}
           onChange={(value) => {
             setHasEditedDraft(true);
             setCookTimeMinutes(value);
@@ -535,7 +575,7 @@ export default function CreateRecipeForm({
             setHasEditedDraft(true);
             setServings(value);
           }}
-          disabled={isSaving || createdRecipeId.current !== null}
+          disabled={isSaving || isSigningIn || createdRecipeId.current !== null}
           error={
             !isServingsValid
               ? "Servings must be a valid positive whole number"
@@ -548,6 +588,7 @@ export default function CreateRecipeForm({
           placeholder="Select dietary preferences"
           data={DIETARY_TAGS}
           value={dietaryTags}
+          disabled={isSigningIn}
           onChange={(value) => {
             setHasEditedDraft(true);
             setDietaryTags(value);
@@ -556,129 +597,23 @@ export default function CreateRecipeForm({
           clearable
         />
 
-        <h2 className={classes.sectionTitle}>Ingredients</h2>
+        <RecipeIngredientFields
+          ingredients={ingredients}
+          hasSubmitted={hasSubmitted}
+          disabled={isSigningIn}
+          onAdd={addIngredient}
+          onRemove={removeIngredient}
+          onUpdate={updateIngredient}
+        />
 
-        {ingredients.map((ingredient, index) => (
-          <Grid key={index} align="start">
-            <Grid.Col span={{ base: 12, sm: 5 }}>
-              <TextInput
-                label="Ingredient"
-                placeholder="e.g. Flour"
-                required
-                value={ingredient.name}
-                onChange={(event) =>
-                  updateIngredient(index, "name", event.currentTarget.value)
-                }
-                error={
-                  (hasSubmitted || ingredient.name.length > 0) &&
-                  countCharacters(ingredient.name) === 0
-                    ? "Ingredient name is required"
-                    : countCharacters(ingredient.name) >
-                        MAX_INGREDIENT_NAME_LENGTH
-                      ? `Ingredient name cannot exceed ${MAX_INGREDIENT_NAME_LENGTH} characters`
-                      : undefined
-                }
-              />
-            </Grid.Col>
-
-            <Grid.Col span={{ base: 6, sm: 2 }}>
-              <TextInput
-                label="Quantity"
-                placeholder="e.g. 2"
-                value={ingredient.quantity}
-                onChange={(event) =>
-                  updateIngredient(index, "quantity", event.currentTarget.value)
-                }
-                error={
-                  countCharacters(ingredient.quantity) >
-                  MAX_INGREDIENT_QUANTITY_LENGTH
-                    ? `Quantity cannot exceed ${MAX_INGREDIENT_QUANTITY_LENGTH} characters`
-                    : undefined
-                }
-              />
-            </Grid.Col>
-
-            <Grid.Col span={{ base: 6, sm: 2 }}>
-              <TextInput
-                label="Unit"
-                placeholder="e.g. cups"
-                value={ingredient.unit}
-                onChange={(event) =>
-                  updateIngredient(index, "unit", event.currentTarget.value)
-                }
-                error={
-                  countCharacters(ingredient.unit) > MAX_INGREDIENT_UNIT_LENGTH
-                    ? `Unit cannot exceed ${MAX_INGREDIENT_UNIT_LENGTH} characters`
-                    : undefined
-                }
-              />
-            </Grid.Col>
-
-            <Grid.Col
-              span={{ base: 12, sm: 3 }}
-              className={classes.removeColumn}
-            >
-              <Button
-                variant="subtle"
-                className={classes.removeButton}
-                onClick={() => removeIngredient(index)}
-                disabled={ingredients.length === 1}
-              >
-                Remove
-              </Button>
-            </Grid.Col>
-          </Grid>
-        ))}
-
-        <Button variant="outline" onClick={addIngredient}>
-          + Add Ingredient
-        </Button>
-
-        <h2 className={classes.sectionTitle}>Cooking Instructions</h2>
-
-        {instructions.map((instruction, index) => (
-          <Grid key={index} align="start">
-            <Grid.Col span={{ base: 12, sm: 10 }}>
-              <Textarea
-                label={`Step ${index + 1}`}
-                placeholder="Describe what to do..."
-                required
-                autosize
-                minRows={2}
-                value={instruction}
-                onChange={(event) =>
-                  updateInstruction(index, event.currentTarget.value)
-                }
-                error={
-                  (hasSubmitted || instruction.length > 0) &&
-                  countCharacters(instruction) === 0
-                    ? "Cooking instruction is required"
-                    : countCharacters(instruction) > MAX_INSTRUCTION_LENGTH
-                      ? `Cooking instructions cannot exceed ${MAX_INSTRUCTION_LENGTH} characters`
-                      : undefined
-                }
-              />
-            </Grid.Col>
-
-            <Grid.Col
-              span={{ base: 12, sm: 2 }}
-              className={`${classes.removeColumn} ${classes.removeStepColumn}`}
-            >
-              <Button
-                variant="subtle"
-                className={classes.removeButton}
-                onClick={() => removeInstruction(index)}
-                disabled={instructions.length === 1}
-              >
-                Remove
-              </Button>
-            </Grid.Col>
-          </Grid>
-        ))}
-
-        <Button variant="outline" onClick={addInstruction}>
-          + Add Step
-        </Button>
+        <RecipeInstructionFields
+          instructions={instructions}
+          hasSubmitted={hasSubmitted}
+          disabled={isSigningIn}
+          onAdd={addInstruction}
+          onRemove={removeInstruction}
+          onUpdate={updateInstruction}
+        />
 
         {hasSubmitted && !isFormValid && (
           <Text size="sm" c="red">
@@ -697,13 +632,21 @@ export default function CreateRecipeForm({
           </Alert>
         )}
 
+        {isGuest && (
+          <Text size="sm" ta="center">
+            {draftState.status === "ready"
+              ? "Your draft will be saved before you sign in so you can continue editing afterward."
+              : "Your recipe draft must be saved before you can sign in here."}
+          </Text>
+        )}
+
         <Button
           className={classes.saveButton}
-          disabled={isSaving}
-          loading={isSaving}
-          onClick={handleSaveRecipe}
+          disabled={isSaving || isSigningIn || isCheckingAuth}
+          loading={isSaving || isSigningIn || isCheckingAuth}
+          onClick={isGuest ? handleSignIn : handleSaveRecipe}
         >
-          Save Recipe
+          {isGuest ? "Sign In to Save Recipe" : "Save Recipe"}
         </Button>
       </Stack>
     </Container>
