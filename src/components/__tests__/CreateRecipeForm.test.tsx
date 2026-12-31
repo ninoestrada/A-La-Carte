@@ -25,6 +25,7 @@ const {
   alertMock,
   clearDraftMock,
   createRecipeMock,
+  findSavedRecipeMock,
   getUserMock,
   linkPhotoMock,
   pushMock,
@@ -37,6 +38,7 @@ const {
   alertMock: vi.fn(),
   clearDraftMock: vi.fn(),
   createRecipeMock: vi.fn(),
+  findSavedRecipeMock: vi.fn(),
   getUserMock: vi.fn(),
   linkPhotoMock: vi.fn(),
   pushMock: vi.fn(),
@@ -83,6 +85,13 @@ vi.mock("@/lib/supabase/client", () => ({
       }),
     },
     from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: findSavedRecipeMock,
+          }),
+        }),
+      }),
       update: updateRecipeMock,
     }),
   }),
@@ -119,8 +128,17 @@ beforeEach(() => {
     error: null,
   });
 
+  findSavedRecipeMock.mockResolvedValue({
+    data: null,
+    error: null,
+  });
+
   createRecipeMock.mockResolvedValue({
-    data: "recipe-1",
+    data: {
+      recipeId: "recipe-1",
+      wasCreated: true,
+      imageUrl: null,
+    },
     error: null,
   });
 
@@ -287,8 +305,9 @@ describe("CreateRecipeForm", () => {
 
       await waitFor(() => {
         expect(createRecipeMock).toHaveBeenCalledWith(
-          "create_recipe",
+          "create_recipe_once",
           expect.objectContaining({
+            p_creation_request_id: DRAFT_ID,
             p_servings: 4,
           }),
         );
@@ -307,8 +326,9 @@ describe("CreateRecipeForm", () => {
 
       await waitFor(() => {
         expect(createRecipeMock).toHaveBeenCalledWith(
-          "create_recipe",
+          "create_recipe_once",
           expect.objectContaining({
+            p_creation_request_id: DRAFT_ID,
             p_servings: null,
           }),
         );
@@ -913,8 +933,9 @@ describe("CreateRecipeForm", () => {
 
       await waitFor(() => {
         expect(createRecipeMock).toHaveBeenCalledWith(
-          "create_recipe",
+          "create_recipe_once",
           expect.objectContaining({
+            p_creation_request_id: expect.any(String),
             p_title: "Homemade Pasta",
           }),
         );
@@ -934,10 +955,21 @@ describe("CreateRecipeForm", () => {
     it("prevents duplicate submissions while saving and after a successful save", async () => {
       setRestoredDraft(createTestDraft());
 
-      let resolveRecipeSave!: (result: { data: string; error: null }) => void;
+      let resolveRecipeSave!: (result: {
+        data: {
+          recipeId: string;
+          wasCreated: boolean;
+          imageUrl: string | null;
+        };
+        error: null;
+      }) => void;
 
       const pendingRecipeSave = new Promise<{
-        data: string;
+        data: {
+          recipeId: string;
+          wasCreated: boolean;
+          imageUrl: string | null;
+        };
         error: null;
       }>((resolve) => {
         resolveRecipeSave = resolve;
@@ -997,7 +1029,11 @@ describe("CreateRecipeForm", () => {
 
       await act(async () => {
         resolveRecipeSave({
-          data: "recipe-1",
+          data: {
+            recipeId: "recipe-1",
+            wasCreated: true,
+            imageUrl: null,
+          },
           error: null,
         });
       });
@@ -1241,7 +1277,7 @@ describe("CreateRecipeForm", () => {
       });
 
       expect(alertMock).toHaveBeenCalledWith(
-        "Your recipe was saved, but its draft could not be cleared. Please do not save this draft again.",
+        "Your recipe was saved, but its draft could not be cleared. You can reopen the form to finish clearing the draft.",
       );
 
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
@@ -1252,6 +1288,225 @@ describe("CreateRecipeForm", () => {
 
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
       expect(pushMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishes saving the existing recipe after reopening the form following a failed photo upload", async () => {
+      const photo = new File(["recipe photo"], "pasta.png", {
+        type: "image/png",
+      });
+
+      setRestoredDraft(
+        createTestDraft({
+          photo: createRecipeDraftPhoto(photo),
+        }),
+      );
+
+      uploadPhotoMock.mockResolvedValueOnce({
+        error: {
+          message: "Unable to upload photo.",
+        },
+      });
+
+      const firstForm = renderRecipeForm();
+
+      const firstSaveButton = await screen.findByRole("button", {
+        name: "Save Recipe",
+      });
+
+      fireEvent.click(firstSaveButton);
+
+      await waitFor(() => {
+        expect(alertMock).toHaveBeenCalledWith(
+          "Recipe saved, but photo upload failed: Unable to upload photo.",
+        );
+
+        expect(firstSaveButton).toBeEnabled();
+      });
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).not.toHaveBeenCalled();
+
+      firstForm.unmount();
+
+      findSavedRecipeMock.mockResolvedValueOnce({
+        data: {
+          id: "recipe-1",
+          image_url: null,
+        },
+        error: null,
+      });
+
+      renderRecipeForm();
+
+      const saveButton = await screen.findByRole("button", {
+        name: "Save Recipe",
+      });
+
+      expect(
+        screen.getByRole("textbox", { name: "Recipe Title" }),
+      ).toBeDisabled();
+
+      expect(
+        screen.getByText(
+          "This recipe has already been created. Click Save Recipe to finish saving it.",
+        ),
+      ).toBeInTheDocument();
+
+      expect(saveButton).toBeEnabled();
+
+      fireEvent.click(saveButton);
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledExactlyOnceWith("/recipes/recipe-1");
+      });
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(uploadPhotoMock).toHaveBeenCalledTimes(2);
+      expect(linkPhotoMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
+      expect(saveButton).toBeDisabled();
+    });
+
+    it("uses the same creation request after reopening the form when the first response was lost", async () => {
+      setRestoredDraft(createTestDraft());
+
+      createRecipeMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          message: "Connection interrupted.",
+        },
+      });
+
+      const firstForm = renderRecipeForm();
+
+      const firstSaveButton = await screen.findByRole("button", {
+        name: "Save Recipe",
+      });
+
+      fireEvent.click(firstSaveButton);
+
+      await waitFor(() => {
+        expect(alertMock).toHaveBeenCalledWith(
+          "Failed to save recipe: Connection interrupted.",
+        );
+
+        expect(firstSaveButton).toBeEnabled();
+      });
+
+      expect(createRecipeMock).toHaveBeenCalledWith(
+        "create_recipe_once",
+        expect.objectContaining({
+          p_creation_request_id: DRAFT_ID,
+        }),
+      );
+
+      expect(clearDraftMock).not.toHaveBeenCalled();
+
+      firstForm.unmount();
+
+      createRecipeMock.mockResolvedValueOnce({
+        data: {
+          recipeId: "recipe-1",
+          wasCreated: false,
+          imageUrl: null,
+        },
+        error: null,
+      });
+
+      renderRecipeForm();
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Save Recipe",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledExactlyOnceWith("/recipes/recipe-1");
+      });
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(2);
+
+      expect(createRecipeMock).toHaveBeenNthCalledWith(
+        2,
+        "create_recipe_once",
+        expect.objectContaining({
+          p_creation_request_id: DRAFT_ID,
+        }),
+      );
+
+      expect(alertMock).toHaveBeenCalledWith(
+        "This recipe was already created. Its saved details will not be changed. Any unfinished photo save will continue.",
+      );
+
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not create another recipe or upload another photo when reopening a draft that could not be cleared", async () => {
+      const photo = new File(["recipe photo"], "pasta.png", {
+        type: "image/png",
+      });
+
+      setRestoredDraft(
+        createTestDraft({
+          photo: createRecipeDraftPhoto(photo),
+        }),
+      );
+
+      clearDraftMock.mockResolvedValueOnce(false);
+
+      const firstForm = renderRecipeForm();
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Save Recipe",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledWith("/recipes/recipe-1");
+      });
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(uploadPhotoMock).toHaveBeenCalledTimes(1);
+      expect(linkPhotoMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
+
+      const uploadedPhotoPath = updateRecipeMock.mock.calls[0][0].image_url;
+
+      firstForm.unmount();
+
+      findSavedRecipeMock.mockResolvedValueOnce({
+        data: {
+          id: "recipe-1",
+          image_url: uploadedPhotoPath,
+        },
+        error: null,
+      });
+
+      renderRecipeForm();
+
+      const saveButton = await screen.findByRole("button", {
+        name: "Save Recipe",
+      });
+
+      expect(
+        screen.getByRole("textbox", { name: "Recipe Title" }),
+      ).toBeDisabled();
+
+      fireEvent.click(saveButton);
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledTimes(2);
+      });
+
+      expect(pushMock).toHaveBeenLastCalledWith("/recipes/recipe-1");
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(uploadPhotoMock).toHaveBeenCalledTimes(1);
+      expect(linkPhotoMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).toHaveBeenCalledTimes(2);
+      expect(saveButton).toBeDisabled();
     });
   });
 });

@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe creation form.
- * Allows users to create recipes, save drafts, and continue editing unfinished recipes.
+ * Allows users to create recipes, save drafts, and finish saving existing recipes.
  */
 
 "use client";
@@ -19,6 +19,7 @@ import {
 } from "@mantine/core";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod";
 
 import { useRecipeDraft } from "@/hooks/useRecipeDraft";
 import { useRecipeDraftSignIn } from "@/hooks/useRecipeDraftSignIn";
@@ -63,6 +64,12 @@ const DIETARY_TAGS = [
   "High-Protein",
 ];
 
+const savedRecipeSchema = z.object({
+  recipeId: z.string().min(1),
+  wasCreated: z.boolean(),
+  imageUrl: z.string().nullable(),
+});
+
 /**
  * Displays the recipe creation form and handles restoring and saving recipes.
  * The form can appear on its own page or inside a modal.
@@ -103,6 +110,8 @@ export default function CreateRecipeForm({
   const [hasEditedDraft, setHasEditedDraft] = useState(false);
 
   const createdRecipeId = useRef<string | null>(null);
+  const fallbackCreationRequestId = useRef<string | null>(null);
+  const hasLinkedPhoto = useRef(false);
   const isSubmissionLocked = useRef(false);
   const uploadedPhotoPath = useRef<string | null>(null);
 
@@ -184,24 +193,74 @@ export default function CreateRecipeForm({
     isSaving || isSigningIn || recipeSaveStatus !== "unsaved";
 
   useEffect(() => {
-    if (draftState.status === "loading") {
+    if (draftState.status === "loading" || isSubmissionLocked.current) {
       return;
     }
 
-    if (draftState.status === "ready" && draftState.draft) {
-      const { draft } = draftState;
+    let isActive = true;
 
-      setTitle(draft.title);
-      setCuisine(draft.cuisine);
-      setCookTimeMinutes(draft.cookTimeMinutes);
-      setServings(draft.servings);
-      setDietaryTags(draft.dietaryTags);
-      setIngredients(draft.ingredients);
-      setInstructions(draft.instructions);
-      setPhoto(restoreRecipeDraftPhoto(draft.photo));
+    /**
+     * Restores the draft and checks whether its recipe has already been created.
+     * Allows an unfinished save to continue without creating another recipe.
+     */
+    async function restoreRecipe() {
+      if (draftState.status === "ready" && draftState.draft) {
+        const { draft } = draftState;
+
+        setTitle(draft.title);
+        setCuisine(draft.cuisine);
+        setCookTimeMinutes(draft.cookTimeMinutes);
+        setServings(draft.servings);
+        setDietaryTags(draft.dietaryTags);
+        setIngredients(draft.ingredients);
+        setInstructions(draft.instructions);
+        setPhoto(restoreRecipeDraftPhoto(draft.photo));
+      }
+
+      if (draftState.status === "ready" && draftState.userId) {
+        try {
+          const supabase = createClient();
+
+          const { data: existingRecipe, error: recipeLookupError } =
+            await supabase
+              .from("recipes")
+              .select("id, image_url")
+              .eq("user_id", draftState.userId)
+              .eq("creation_request_id", draftState.draftId)
+              .maybeSingle();
+
+          if (recipeLookupError) {
+            throw recipeLookupError;
+          }
+
+          if (!isActive) return;
+
+          if (existingRecipe) {
+            createdRecipeId.current = existingRecipe.id;
+            hasLinkedPhoto.current = Boolean(existingRecipe.image_url);
+            setRecipeSaveStatus("created");
+          }
+        } catch (error) {
+          if (!isActive) return;
+
+          console.error("Unable to check for a saved recipe:", error);
+
+          setFormError(
+            "Unable to check whether this recipe was already saved. You can still try saving it.",
+          );
+        }
+      }
+
+      if (isActive) {
+        setHasRestoredDraft(true);
+      }
     }
 
-    setHasRestoredDraft(true);
+    void restoreRecipe();
+
+    return () => {
+      isActive = false;
+    };
   }, [draftState]);
 
   useEffect(() => {
@@ -224,7 +283,7 @@ export default function CreateRecipeForm({
       !hasRestoredDraft ||
       !hasEditedDraft ||
       draftState.status !== "ready" ||
-      recipeSaveStatus === "saved"
+      recipeSaveStatus !== "unsaved"
     ) {
       return;
     }
@@ -342,9 +401,9 @@ export default function CreateRecipeForm({
   }
 
   /**
-   * Validates and saves the recipe for the signed-in user.
-   * Prevents repeated submissions and reuses saved information when retrying.
-   * Clears the recipe draft only after the recipe and its photo are saved.
+   * Creates a recipe or finishes saving a recipe that already exists.
+   * Uses the same creation request when retrying to avoid duplicate recipes.
+   * Clears the recipe draft only after the entire recipe has been saved.
    */
   async function handleSaveRecipe() {
     if (isSubmissionLocked.current || isSaving || isSignInPending()) {
@@ -352,9 +411,12 @@ export default function CreateRecipeForm({
     }
 
     setFormError(null);
-    setHasSubmitted(true);
 
-    if (!isFormValid) return;
+    if (!createdRecipeId.current) {
+      setHasSubmitted(true);
+
+      if (!isFormValid) return;
+    }
 
     isSubmissionLocked.current = true;
     setIsSaving(true);
@@ -392,8 +454,14 @@ export default function CreateRecipeForm({
       let recipeId = createdRecipeId.current;
 
       if (!recipeId) {
-        const { data: savedRecipeId, error: recipeSaveError } =
-          await supabase.rpc("create_recipe", {
+        const creationRequestId =
+          draftState.status === "ready"
+            ? draftState.draftId
+            : (fallbackCreationRequestId.current ??= crypto.randomUUID());
+
+        const { data: savedRecipe, error: recipeSaveError } =
+          await supabase.rpc("create_recipe_once", {
+            p_creation_request_id: creationRequestId,
             p_title: title.trim(),
             p_cuisine: cuisine.trim() || null,
             p_cook_time_minutes:
@@ -415,17 +483,34 @@ export default function CreateRecipeForm({
           return;
         }
 
-        if (!savedRecipeId) {
-          alert("Recipe was not created.");
+        const savedRecipeResult = savedRecipeSchema.safeParse(savedRecipe);
+
+        if (!savedRecipeResult.success) {
+          alert(
+            "Unable to confirm that the recipe was saved. Please try again.",
+          );
           return;
         }
 
+        const {
+          recipeId: savedRecipeId,
+          wasCreated,
+          imageUrl,
+        } = savedRecipeResult.data;
+
         recipeId = savedRecipeId;
         createdRecipeId.current = recipeId;
+        hasLinkedPhoto.current = Boolean(imageUrl);
         setRecipeSaveStatus("created");
+
+        if (!wasCreated) {
+          alert(
+            "This recipe was already created. Its saved details will not be changed. Any unfinished photo save will continue.",
+          );
+        }
       }
 
-      if (photo) {
+      if (photo && !hasLinkedPhoto.current) {
         let photoPath = uploadedPhotoPath.current;
 
         if (!photoPath) {
@@ -466,6 +551,8 @@ export default function CreateRecipeForm({
           );
           return;
         }
+
+        hasLinkedPhoto.current = true;
       }
 
       if (!recipeId) {
@@ -480,7 +567,7 @@ export default function CreateRecipeForm({
 
         if (!didClearDraft) {
           alert(
-            "Your recipe was saved, but its draft could not be cleared. Please do not save this draft again.",
+            "Your recipe was saved, but its draft could not be cleared. You can reopen the form to finish clearing the draft.",
           );
         }
       }
@@ -529,6 +616,13 @@ export default function CreateRecipeForm({
         {draftSaveError && (
           <Alert className={classes.formAlert} role="alert">
             {draftSaveError}
+          </Alert>
+        )}
+
+        {recipeSaveStatus === "created" && !isSaving && (
+          <Alert className={classes.formAlert} role="status">
+            This recipe has already been created. Click Save Recipe to finish
+            saving it.
           </Alert>
         )}
 
