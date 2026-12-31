@@ -1,7 +1,6 @@
 /**
  * À La Carte's recipe creation form.
- * Allows users to enter recipe details, ingredients, cooking instructions,
- * and a photo. Validates the information and saves the recipe to Supabase.
+ * Allows users to create recipes, save drafts, and continue editing unfinished recipes.
  */
 
 "use client";
@@ -21,9 +20,14 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { useRecipeDraft } from "@/hooks/useRecipeDraft";
 import { cormorant } from "@/lib/fonts";
+import {
+  createRecipeDraftPhoto,
+  restoreRecipeDraftPhoto,
+} from "@/lib/recipes/recipeDraft";
 import { createClient } from "@/lib/supabase/client";
 
 import classes from "./CreateRecipeModal.module.css";
@@ -64,7 +68,7 @@ function countCharacters(value: string): number {
 }
 
 /**
- * Displays the form for creating a recipe and handles saving its information.
+ * Displays the recipe creation form and handles restoring and saving recipes.
  * The form can appear on its own page or inside a modal.
  *
  * @param props - The form settings and optional function called after saving.
@@ -75,6 +79,7 @@ export default function CreateRecipeForm({
   embedded = false,
 }: CreateRecipeFormProps) {
   const router = useRouter();
+  const { draftState, draftSaveError, saveDraft } = useRecipeDraft();
 
   const [title, setTitle] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -93,6 +98,9 @@ export default function CreateRecipeForm({
   const [isSaving, setIsSaving] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+  const [hasEditedDraft, setHasEditedDraft] = useState(false);
 
   const createdRecipeId = useRef<string | null>(null);
   const uploadedPhotoPath = useRef<string | null>(null);
@@ -129,10 +137,77 @@ export default function CreateRecipeForm({
         countCharacters(instruction) <= MAX_INSTRUCTION_LENGTH,
     );
 
+  useEffect(() => {
+    if (draftState.status === "loading") {
+      return;
+    }
+
+    if (draftState.status === "ready" && draftState.draft) {
+      const { draft } = draftState;
+
+      setTitle(draft.title);
+      setCuisine(draft.cuisine);
+      setCookTimeMinutes(draft.cookTimeMinutes);
+      setServings(draft.servings);
+      setDietaryTags(draft.dietaryTags);
+      setIngredients(draft.ingredients);
+      setInstructions(draft.instructions);
+      setPhoto(restoreRecipeDraftPhoto(draft.photo));
+    }
+
+    setHasRestoredDraft(true);
+  }, [draftState]);
+
+  useEffect(() => {
+    if (!photo) {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(photo);
+
+    setPhotoPreviewUrl(previewUrl);
+
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [photo]);
+
+  useEffect(() => {
+    if (!hasRestoredDraft || !hasEditedDraft || draftState.status !== "ready") {
+      return;
+    }
+
+    void saveDraft({
+      title,
+      cuisine,
+      cookTimeMinutes,
+      servings,
+      dietaryTags,
+      ingredients,
+      instructions,
+      photo: createRecipeDraftPhoto(photo),
+    });
+  }, [
+    cookTimeMinutes,
+    cuisine,
+    dietaryTags,
+    draftState.status,
+    hasEditedDraft,
+    hasRestoredDraft,
+    ingredients,
+    instructions,
+    photo,
+    saveDraft,
+    servings,
+    title,
+  ]);
+
   /**
    * Adds an empty ingredient to the recipe.
    */
   function addIngredient() {
+    setHasEditedDraft(true);
     setIngredients([...ingredients, { name: "", quantity: "", unit: "" }]);
   }
 
@@ -142,6 +217,7 @@ export default function CreateRecipeForm({
    * @param index - The position of the ingredient to remove.
    */
   function removeIngredient(index: number) {
+    setHasEditedDraft(true);
     setIngredients(
       ingredients.filter((_, ingredientIndex) => ingredientIndex !== index),
     );
@@ -159,6 +235,7 @@ export default function CreateRecipeForm({
     field: "name" | "quantity" | "unit",
     value: string,
   ) {
+    setHasEditedDraft(true);
     setIngredients(
       ingredients.map((ingredient, ingredientIndex) =>
         ingredientIndex === index
@@ -172,6 +249,7 @@ export default function CreateRecipeForm({
    * Adds an empty cooking instruction to the recipe.
    */
   function addInstruction() {
+    setHasEditedDraft(true);
     setInstructions([...instructions, ""]);
   }
 
@@ -181,6 +259,7 @@ export default function CreateRecipeForm({
    * @param index - The position of the instruction to remove.
    */
   function removeInstruction(index: number) {
+    setHasEditedDraft(true);
     setInstructions(
       instructions.filter((_, instructionIndex) => instructionIndex !== index),
     );
@@ -193,6 +272,7 @@ export default function CreateRecipeForm({
    * @param value - The new instruction text.
    */
   function updateInstruction(index: number, value: string) {
+    setHasEditedDraft(true);
     setInstructions(
       instructions.map((instruction, instructionIndex) =>
         instructionIndex === index ? value : instruction,
@@ -201,42 +281,28 @@ export default function CreateRecipeForm({
   }
 
   /**
-   * Checks the selected photo's file type and size before displaying a preview.
-   * Clears the preview when the photo is removed or is invalid.
+   * Checks the selected photo's file type and size before adding it to the recipe.
    *
    * @param file - The selected photo, or null if the photo was removed.
    */
   function handlePhotoChange(file: File | null) {
+    setHasEditedDraft(true);
+
     if (file) {
       if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
         alert("Please select a JPEG, PNG, or WebP image.");
         setPhoto(null);
-        setPhotoPreviewUrl(null);
         return;
       }
 
       if (file.size > MAX_PHOTO_SIZE) {
         alert("Photo must be smaller than 5 MB.");
         setPhoto(null);
-        setPhotoPreviewUrl(null);
         return;
       }
     }
 
     setPhoto(file);
-
-    if (!file) {
-      setPhotoPreviewUrl(null);
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      setPhotoPreviewUrl(reader.result as string);
-    };
-
-    reader.readAsDataURL(file);
   }
 
   /**
@@ -363,6 +429,14 @@ export default function CreateRecipeForm({
     }
   }
 
+  if (draftState.status === "loading" || !hasRestoredDraft) {
+    return (
+      <Text size="sm" ta="center" py="xl">
+        Loading recipe draft...
+      </Text>
+    );
+  }
+
   return (
     <Container
       size={embedded ? "100%" : "sm"}
@@ -373,12 +447,27 @@ export default function CreateRecipeForm({
       {!embedded && <h1 className={classes.pageTitle}>Create Recipe</h1>}
 
       <Stack gap="md">
+        {draftState.status === "unavailable" && (
+          <Alert className={classes.formAlert} role="alert">
+            {draftState.message}
+          </Alert>
+        )}
+
+        {draftSaveError && (
+          <Alert className={classes.formAlert} role="alert">
+            {draftSaveError}
+          </Alert>
+        )}
+
         <TextInput
           label="Recipe Title"
           placeholder="e.g. Spaghetti Carbonara"
           required
           value={title}
-          onChange={(event) => setTitle(event.currentTarget.value)}
+          onChange={(event) => {
+            setHasEditedDraft(true);
+            setTitle(event.currentTarget.value);
+          }}
           error={
             (hasSubmitted || title.length > 0) && countCharacters(title) === 0
               ? "Recipe title is required"
@@ -412,7 +501,10 @@ export default function CreateRecipeForm({
           label="Cuisine"
           placeholder="e.g. Italian"
           value={cuisine}
-          onChange={(event) => setCuisine(event.currentTarget.value)}
+          onChange={(event) => {
+            setHasEditedDraft(true);
+            setCuisine(event.currentTarget.value);
+          }}
         />
 
         <NumberInput
@@ -421,7 +513,10 @@ export default function CreateRecipeForm({
           min={1}
           allowDecimal={false}
           value={cookTimeMinutes}
-          onChange={setCookTimeMinutes}
+          onChange={(value) => {
+            setHasEditedDraft(true);
+            setCookTimeMinutes(value);
+          }}
           error={
             !isCookTimeValid
               ? "Cooking time must be a positive whole number"
@@ -436,7 +531,10 @@ export default function CreateRecipeForm({
           max={MAX_SERVINGS}
           allowDecimal={false}
           value={servings}
-          onChange={setServings}
+          onChange={(value) => {
+            setHasEditedDraft(true);
+            setServings(value);
+          }}
           disabled={isSaving || createdRecipeId.current !== null}
           error={
             !isServingsValid
@@ -450,7 +548,10 @@ export default function CreateRecipeForm({
           placeholder="Select dietary preferences"
           data={DIETARY_TAGS}
           value={dietaryTags}
-          onChange={setDietaryTags}
+          onChange={(value) => {
+            setHasEditedDraft(true);
+            setDietaryTags(value);
+          }}
           searchable
           clearable
         />
