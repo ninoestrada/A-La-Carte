@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe draft sign-in hook.
- * Preserves unfinished recipes before signing in with Google.
+ * Keeps unfinished recipes before signing in with Google.
  */
 
 "use client";
@@ -8,6 +8,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { useRecipeDraft } from "@/hooks/useRecipeDraft";
+import {
+  clearRecipeDraftResume,
+  rememberRecipeDraftResume,
+} from "@/lib/recipes/recipeDraftResume";
 import { createClient } from "@/lib/supabase/client";
 
 type AuthStatus = "loading" | "signed-in" | "signed-out" | "unknown";
@@ -25,11 +29,11 @@ const DRAFT_SIGN_IN_ERROR =
   "Your recipe draft could not be saved. Please keep this form open and try again before signing in.";
 
 /**
- * Determines whether the user is signed in and preserves the recipe draft
+ * Determines whether the user is signed in and saves the recipe draft
  * before redirecting a signed-out user to Google.
  *
  * @param options - The recipe draft state and sign-in settings.
- * @returns The authentication status and recipe sign-in functions.
+ * @returns The sign-in status and recipe sign-in functions.
  */
 export function useRecipeDraftSignIn({
   draftState,
@@ -56,12 +60,17 @@ export function useRecipeDraftSignIn({
   useEffect(() => {
     isMounted.current = true;
 
+    if (window.location.pathname === "/recipes/new") {
+      clearRecipeDraftResume();
+    }
+
     /**
      * Restores editing when the user returns to the form through
      * the browser's back navigation.
      */
     function handlePageShow(event: PageTransitionEvent) {
       if (event.persisted) {
+        clearRecipeDraftResume();
         signInInProgress.current = false;
         setIsSigningIn(false);
       }
@@ -83,8 +92,7 @@ export function useRecipeDraftSignIn({
     let isActive = true;
 
     /**
-     * Checks the user's authentication status when draft storage
-     * is unavailable.
+     * Checks the user's sign-in status when draft storage is unavailable.
      */
     async function checkAuthStatus() {
       try {
@@ -128,7 +136,7 @@ export function useRecipeDraftSignIn({
   }
 
   /**
-   * Updates the authentication status when the user is signed out
+   * Updates the sign-in status when the user is signed out
    * and draft storage is unavailable.
    */
   function markSignedOut() {
@@ -136,8 +144,8 @@ export function useRecipeDraftSignIn({
   }
 
   /**
-   * Saves the latest recipe draft before starting Google sign-in.
-   * Prevents redirection when the draft cannot be saved.
+   * Saves the latest recipe draft and remembers where to return
+   * before starting Google sign-in.
    */
   async function handleSignIn() {
     if (signInInProgress.current || isSaving) return;
@@ -164,6 +172,10 @@ export function useRecipeDraftSignIn({
         onError(DRAFT_SIGN_IN_ERROR);
         return;
       }
+
+      rememberRecipeDraftResume(
+        window.location.pathname === "/recipes/new" ? "page" : "modal",
+      );
 
       const supabase = createClient();
 
@@ -195,6 +207,7 @@ export function useRecipeDraftSignIn({
       }
     } finally {
       if (!isRedirecting) {
+        clearRecipeDraftResume();
         signInInProgress.current = false;
 
         if (isMounted.current) {

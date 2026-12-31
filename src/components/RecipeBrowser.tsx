@@ -1,17 +1,20 @@
 /**
  * À La Carte's recipe browser.
- * Organizes local and external recipes into sections and handles recipe searches.
+ * Organizes recipes, handles searches, and reopens recipe drafts after sign-in.
  */
 
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import CreateRecipeModal from "@/components/CreateRecipeModal";
+import CreateRecipeModal, {
+  type RecipeResumeStatus,
+} from "@/components/CreateRecipeModal";
 import Navbar from "@/components/Navbar";
 import RecipeMenu from "@/components/RecipeMenu";
 import { useExternalRecipeSearch } from "@/hooks/useExternalRecipeSearch";
+import { consumeRecipeDraftResume } from "@/lib/recipes/recipeDraftResume";
 import type { RecipeSummary } from "@/lib/recipes/types";
 
 interface RecipeBrowserProps {
@@ -24,7 +27,8 @@ interface RecipeBrowserProps {
 type View = "menu" | "gallery";
 
 /**
- * Displays recipe sections and handles recipe browsing and searching.
+ * Displays recipe sections, handles recipe browsing and searching,
+ * and returns users to their recipe drafts after signing in.
  *
  * @param props - The available recipes and sign-in information.
  * @returns The recipe browser.
@@ -40,8 +44,44 @@ export default function RecipeBrowser({
   const [search, setSearch] = useState("");
   const [searchOpened, setSearchOpened] = useState(false);
   const [createRecipeOpened, setCreateRecipeOpened] = useState(false);
+  const [recipeResumeStatus, setRecipeResumeStatus] =
+    useState<RecipeResumeStatus | null>(null);
   const [globalView, setGlobalView] = useState<View>("menu");
   const [viewOverrides, setViewOverrides] = useState<Record<string, View>>({});
+
+  const hasCheckedResume = useRef(false);
+
+  useEffect(() => {
+    if (hasCheckedResume.current) {
+      return;
+    }
+
+    /**
+     * Returns the user to the recipe form they were editing
+     * before signing in.
+     */
+    function resumeRecipeDraft() {
+      hasCheckedResume.current = true;
+
+      const destination = consumeRecipeDraftResume();
+
+      if (destination === "page") {
+        router.replace("/recipes/new");
+        return;
+      }
+
+      if (destination === "modal") {
+        setRecipeResumeStatus(isSignedIn ? "signed-in" : "signed-out");
+        setCreateRecipeOpened(true);
+      }
+    }
+
+    const timeoutId = window.setTimeout(resumeRecipeDraft, 0);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [isSignedIn, router]);
 
   const normalizedSearch = search.trim().toLowerCase();
 
@@ -146,6 +186,22 @@ export default function RecipeBrowser({
     setViewOverrides({});
   }
 
+  /**
+   * Opens the recipe creation modal without a sign-in message.
+   */
+  function openCreateRecipe() {
+    setRecipeResumeStatus(null);
+    setCreateRecipeOpened(true);
+  }
+
+  /**
+   * Closes the recipe creation modal and clears the sign-in message.
+   */
+  function closeCreateRecipe() {
+    setRecipeResumeStatus(null);
+    setCreateRecipeOpened(false);
+  }
+
   return (
     <main
       style={{
@@ -179,7 +235,7 @@ export default function RecipeBrowser({
             setSearch={setSearch}
             searchOpened={searchOpened}
             setSearchOpened={setSearchOpened}
-            onCreateRecipe={() => setCreateRecipeOpened(true)}
+            onCreateRecipe={openCreateRecipe}
           />
         }
         searchQuery={search.trim()}
@@ -189,9 +245,10 @@ export default function RecipeBrowser({
 
       <CreateRecipeModal
         opened={createRecipeOpened}
-        onClose={() => setCreateRecipeOpened(false)}
+        resumeStatus={recipeResumeStatus}
+        onClose={closeCreateRecipe}
         onSuccess={() => {
-          setCreateRecipeOpened(false);
+          closeCreateRecipe();
           router.refresh();
         }}
       />
