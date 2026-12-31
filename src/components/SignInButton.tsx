@@ -1,10 +1,18 @@
+/**
+ * À La Carte's sign-in button.
+ * Allows users to sign in, view their account menu, and sign out.
+ */
+
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ActionIcon, Box, Loader, Menu, Tooltip } from "@mantine/core";
 import { IconChefHat } from "@tabler/icons-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { clearRecipeDraftResume } from "@/lib/recipes/recipeDraftResume";
 import { createClient } from "@/lib/supabase/client";
+
 import classes from "./SignInButton.module.css";
 
 type AuthProvider = "google" | "github";
@@ -15,13 +23,22 @@ interface SignInButtonProps {
 
 const supabase = createClient();
 
+/**
+ * Displays the sign-in button or account menu based on whether
+ * the user is signed in.
+ *
+ * @param props - Specifies the sign-in provider.
+ * @returns The sign-in button, account menu, or loading indicator.
+ */
 export default function SignInButton({ provider }: SignInButtonProps) {
   const router = useRouter();
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check whether the user already has a session.
+    /**
+     * Checks whether the user is already signed in.
+     */
     async function checkSession() {
       const { data } = await supabase.auth.getUser();
 
@@ -31,7 +48,6 @@ export default function SignInButton({ provider }: SignInButtonProps) {
 
     void checkSession();
 
-    // Listen for sign-in and sign-out events.
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -44,7 +60,13 @@ export default function SignInButton({ provider }: SignInButtonProps) {
     };
   }, []);
 
+  /**
+   * Starts the sign-in process without automatically reopening
+   * the recipe form when the user returns.
+   */
   async function handleSignIn() {
+    clearRecipeDraftResume();
+
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: {
@@ -57,6 +79,9 @@ export default function SignInButton({ provider }: SignInButtonProps) {
     }
   }
 
+  /**
+   * Signs the user out and refreshes the page.
+   */
   async function handleSignOut() {
     const { error } = await supabase.auth.signOut();
 
