@@ -94,11 +94,15 @@ export default function CreateRecipeForm({
   const [isSaving, setIsSaving] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [recipeSaveStatus, setRecipeSaveStatus] = useState<
+    "unsaved" | "created" | "saved"
+  >("unsaved");
 
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [hasEditedDraft, setHasEditedDraft] = useState(false);
 
   const createdRecipeId = useRef<string | null>(null);
+  const isSubmissionLocked = useRef(false);
   const uploadedPhotoPath = useRef<string | null>(null);
 
   const isCookTimeValid =
@@ -174,6 +178,9 @@ export default function CreateRecipeForm({
     isSaving,
     onError: setFormError,
   });
+
+  const areRecipeFieldsDisabled =
+    isSaving || isSigningIn || recipeSaveStatus !== "unsaved";
 
   useEffect(() => {
     if (draftState.status === "loading") {
@@ -329,19 +336,23 @@ export default function CreateRecipeForm({
 
   /**
    * Validates and saves the recipe for the signed-in user.
-   * Uploads the selected photo and links it to the saved recipe.
-   * Reuses the saved recipe and uploaded photo when retrying a failed save
-   * to avoid creating duplicate recipes or uploading the same photo twice.
+   * Prevents multiple submissions while a recipe is being saved.
+   * Reuses the saved recipe and uploaded photo when retrying a failed save.
    */
   async function handleSaveRecipe() {
-    if (isSaving || isSignInPending()) return;
+    if (isSubmissionLocked.current || isSaving || isSignInPending()) {
+      return;
+    }
 
     setFormError(null);
     setHasSubmitted(true);
 
     if (!isFormValid) return;
 
+    isSubmissionLocked.current = true;
     setIsSaving(true);
+
+    let didSaveRecipe = false;
 
     try {
       const supabase = createClient();
@@ -404,6 +415,7 @@ export default function CreateRecipeForm({
 
         recipeId = savedRecipeId;
         createdRecipeId.current = recipeId;
+        setRecipeSaveStatus("created");
       }
 
       if (photo) {
@@ -453,6 +465,9 @@ export default function CreateRecipeForm({
         throw new Error("Recipe ID is missing after saving.");
       }
 
+      didSaveRecipe = true;
+      setRecipeSaveStatus("saved");
+
       if (onSuccess) {
         onSuccess(recipeId);
       } else {
@@ -462,6 +477,10 @@ export default function CreateRecipeForm({
       console.error("Unexpected error saving recipe:", error);
       alert("An unexpected error occurred while saving the recipe.");
     } finally {
+      if (!didSaveRecipe) {
+        isSubmissionLocked.current = false;
+      }
+
       setIsSaving(false);
     }
   }
@@ -501,7 +520,7 @@ export default function CreateRecipeForm({
           placeholder="e.g. Spaghetti Carbonara"
           required
           value={title}
-          disabled={isSigningIn}
+          disabled={areRecipeFieldsDisabled}
           onChange={(event) => {
             setHasEditedDraft(true);
             setTitle(event.currentTarget.value);
@@ -521,8 +540,8 @@ export default function CreateRecipeForm({
           accept="image/jpeg,image/png,image/webp"
           value={photo}
           onChange={handlePhotoChange}
-          clearable
-          disabled={isSaving || isSigningIn || createdRecipeId.current !== null}
+          clearable={!areRecipeFieldsDisabled}
+          disabled={areRecipeFieldsDisabled}
         />
 
         {photoPreviewUrl && (
@@ -539,7 +558,7 @@ export default function CreateRecipeForm({
           label="Cuisine"
           placeholder="e.g. Italian"
           value={cuisine}
-          disabled={isSigningIn}
+          disabled={areRecipeFieldsDisabled}
           onChange={(event) => {
             setHasEditedDraft(true);
             setCuisine(event.currentTarget.value);
@@ -552,7 +571,7 @@ export default function CreateRecipeForm({
           min={1}
           allowDecimal={false}
           value={cookTimeMinutes}
-          disabled={isSigningIn}
+          disabled={areRecipeFieldsDisabled}
           onChange={(value) => {
             setHasEditedDraft(true);
             setCookTimeMinutes(value);
@@ -575,7 +594,7 @@ export default function CreateRecipeForm({
             setHasEditedDraft(true);
             setServings(value);
           }}
-          disabled={isSaving || isSigningIn || createdRecipeId.current !== null}
+          disabled={areRecipeFieldsDisabled}
           error={
             !isServingsValid
               ? "Servings must be a valid positive whole number"
@@ -588,19 +607,19 @@ export default function CreateRecipeForm({
           placeholder="Select dietary preferences"
           data={DIETARY_TAGS}
           value={dietaryTags}
-          disabled={isSigningIn}
+          disabled={areRecipeFieldsDisabled}
           onChange={(value) => {
             setHasEditedDraft(true);
             setDietaryTags(value);
           }}
           searchable
-          clearable
+          clearable={!areRecipeFieldsDisabled}
         />
 
         <RecipeIngredientFields
           ingredients={ingredients}
           hasSubmitted={hasSubmitted}
-          disabled={isSigningIn}
+          disabled={areRecipeFieldsDisabled}
           onAdd={addIngredient}
           onRemove={removeIngredient}
           onUpdate={updateIngredient}
@@ -609,7 +628,7 @@ export default function CreateRecipeForm({
         <RecipeInstructionFields
           instructions={instructions}
           hasSubmitted={hasSubmitted}
-          disabled={isSigningIn}
+          disabled={areRecipeFieldsDisabled}
           onAdd={addInstruction}
           onRemove={removeInstruction}
           onUpdate={updateInstruction}
@@ -642,7 +661,12 @@ export default function CreateRecipeForm({
 
         <Button
           className={classes.saveButton}
-          disabled={isSaving || isSigningIn || isCheckingAuth}
+          disabled={
+            isSaving ||
+            isSigningIn ||
+            isCheckingAuth ||
+            recipeSaveStatus === "saved"
+          }
           loading={isSaving || isSigningIn || isCheckingAuth}
           onClick={isGuest ? handleSignIn : handleSaveRecipe}
         >
