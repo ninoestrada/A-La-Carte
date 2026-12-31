@@ -75,7 +75,8 @@ export default function CreateRecipeForm({
   embedded = false,
 }: CreateRecipeFormProps) {
   const router = useRouter();
-  const { draftState, draftSaveError, saveDraft } = useRecipeDraft();
+  const { draftState, draftSaveError, saveDraft, clearDraft } =
+    useRecipeDraft();
 
   const [title, setTitle] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -219,7 +220,12 @@ export default function CreateRecipeForm({
   }, [photo]);
 
   useEffect(() => {
-    if (!hasRestoredDraft || !hasEditedDraft || draftState.status !== "ready") {
+    if (
+      !hasRestoredDraft ||
+      !hasEditedDraft ||
+      draftState.status !== "ready" ||
+      recipeSaveStatus === "saved"
+    ) {
       return;
     }
 
@@ -229,6 +235,7 @@ export default function CreateRecipeForm({
     getDraftFields,
     hasEditedDraft,
     hasRestoredDraft,
+    recipeSaveStatus,
     saveDraft,
   ]);
 
@@ -336,8 +343,8 @@ export default function CreateRecipeForm({
 
   /**
    * Validates and saves the recipe for the signed-in user.
-   * Prevents multiple submissions while a recipe is being saved.
-   * Reuses the saved recipe and uploaded photo when retrying a failed save.
+   * Prevents repeated submissions and reuses saved information when retrying.
+   * Clears the recipe draft only after the recipe and its photo are saved.
    */
   async function handleSaveRecipe() {
     if (isSubmissionLocked.current || isSaving || isSignInPending()) {
@@ -467,6 +474,16 @@ export default function CreateRecipeForm({
 
       didSaveRecipe = true;
       setRecipeSaveStatus("saved");
+
+      if (draftState.status === "ready") {
+        const didClearDraft = await clearDraft();
+
+        if (!didClearDraft) {
+          alert(
+            "Your recipe was saved, but its draft could not be cleared. Please do not save this draft again.",
+          );
+        }
+      }
 
       if (onSuccess) {
         onSuccess(recipeId);

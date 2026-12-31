@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe draft hook.
- * Loads and saves unfinished recipes so users can continue editing them.
+ * Loads, saves, and clears unfinished recipes in the user's browser.
  */
 
 "use client";
@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  deleteRecipeDraft,
   getOrCreateRecipeDraftId,
   loadRecipeDraft,
   type RecipeDraft,
@@ -37,66 +38,85 @@ interface UseRecipeDraftResult {
   draftState: RecipeDraftState;
   draftSaveError: string | null;
   saveDraft: (fields: RecipeDraftFields) => Promise<boolean>;
+  clearDraft: () => Promise<boolean>;
 }
 
-const draftSaveQueues = new Map<string, Promise<void>>();
+const draftOperationQueues = new Map<string, Promise<void>>();
+const draftsBeingCleared = new Set<string>();
 
 /**
- * Saves a recipe draft after any earlier saves for the same draft finish.
+ * Runs a draft operation after earlier operations for the same draft finish.
  *
- * @param draft - The recipe draft to save.
- * @returns A promise that resolves when the draft has been saved.
+ * @param draftId - The ID of the recipe draft.
+ * @param operation - The operation to perform.
+ * @returns A promise that resolves when the operation finishes.
  */
-function queueDraftSave(draft: RecipeDraft): Promise<void> {
-  const previousSave = draftSaveQueues.get(draft.id) ?? Promise.resolve();
+function queueDraftOperation(
+  draftId: string,
+  operation: () => Promise<void>,
+): Promise<void> {
+  const previousOperation =
+    draftOperationQueues.get(draftId) ?? Promise.resolve();
 
-  const pendingSave = previousSave
+  const pendingOperation = previousOperation
     .catch(() => undefined)
-    .then(async () => {
-      const supabase = createClient();
+    .then(operation);
 
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+  draftOperationQueues.set(draftId, pendingOperation);
 
-      if (authError && authError.name !== "AuthSessionMissingError") {
-        throw authError;
-      }
-
-      const userId = user?.id ?? null;
-
-      if (userId !== draft.userId) {
-        throw new Error("The current account has changed.");
-      }
-
-      const existingDraft = await loadRecipeDraft(draft.id, userId);
-
-      if (existingDraft.status === "account-mismatch") {
-        throw new Error("The saved recipe draft belongs to another account.");
-      }
-
-      await saveRecipeDraft(draft);
-    });
-
-  draftSaveQueues.set(draft.id, pendingSave);
-
-  function removeCompletedSave() {
-    if (draftSaveQueues.get(draft.id) === pendingSave) {
-      draftSaveQueues.delete(draft.id);
+  function removeCompletedOperation() {
+    if (draftOperationQueues.get(draftId) === pendingOperation) {
+      draftOperationQueues.delete(draftId);
     }
   }
 
-  void pendingSave.then(removeCompletedSave, removeCompletedSave);
+  void pendingOperation.then(
+    removeCompletedOperation,
+    removeCompletedOperation,
+  );
 
-  return pendingSave;
+  return pendingOperation;
+}
+
+/**
+ * Checks that the current account is allowed to change the recipe draft.
+ *
+ * @param draftId - The ID of the recipe draft.
+ * @param expectedUserId - The account that owns the form's draft.
+ */
+async function verifyDraftAccount(
+  draftId: string,
+  expectedUserId: string | null,
+): Promise<void> {
+  const supabase = createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError && authError.name !== "AuthSessionMissingError") {
+    throw authError;
+  }
+
+  const userId = user?.id ?? null;
+
+  if (userId !== expectedUserId) {
+    throw new Error("The current account has changed.");
+  }
+
+  const existingDraft = await loadRecipeDraft(draftId, userId);
+
+  if (existingDraft.status === "account-mismatch") {
+    throw new Error("The saved recipe draft belongs to another account.");
+  }
 }
 
 /**
  * Loads and saves the recipe draft for the signed-in user or guest.
- * Keeps draft saves in order and prevents changes to another account's draft.
+ * Keeps draft operations in order and protects drafts belonging to other accounts.
  *
- * @returns The saved draft, storage errors, and function for saving changes.
+ * @returns The saved draft, storage errors, and functions for saving and clearing it.
  */
 export function useRecipeDraft(): UseRecipeDraftResult {
   const [draftState, setDraftState] = useState<RecipeDraftState>({
@@ -104,6 +124,7 @@ export function useRecipeDraft(): UseRecipeDraftResult {
   });
   const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
 
+  const isDraftFinalized = useRef(false);
   const isMounted = useRef(false);
   const latestSaveRequest = useRef(0);
 
@@ -131,14 +152,17 @@ export function useRecipeDraft(): UseRecipeDraftResult {
         if (!isActive) return;
 
         const userId = user?.id ?? null;
-        const draftId = getOrCreateRecipeDraftId();
-        const pendingSave = draftSaveQueues.get(draftId);
+        let draftId = getOrCreateRecipeDraftId();
+        let pendingOperation = draftOperationQueues.get(draftId);
 
-        if (pendingSave) {
-          await pendingSave;
+        while (pendingOperation) {
+          await pendingOperation;
+
+          if (!isActive) return;
+
+          draftId = getOrCreateRecipeDraftId();
+          pendingOperation = draftOperationQueues.get(draftId);
         }
-
-        if (!isActive) return;
 
         const draftResult = await loadRecipeDraft(draftId, userId);
 
@@ -187,7 +211,11 @@ export function useRecipeDraft(): UseRecipeDraftResult {
    */
   const saveDraft = useCallback(
     async (fields: RecipeDraftFields): Promise<boolean> => {
-      if (draftState.status !== "ready") {
+      if (
+        draftState.status !== "ready" ||
+        isDraftFinalized.current ||
+        draftsBeingCleared.has(draftState.draftId)
+      ) {
         return false;
       }
 
@@ -202,7 +230,14 @@ export function useRecipeDraft(): UseRecipeDraftResult {
       };
 
       try {
-        await queueDraftSave(draft);
+        await queueDraftOperation(draft.id, async () => {
+          if (getOrCreateRecipeDraftId() !== draft.id) {
+            throw new Error("The current recipe draft has changed.");
+          }
+
+          await verifyDraftAccount(draft.id, draft.userId);
+          await saveRecipeDraft(draft);
+        });
 
         if (isMounted.current && saveRequest === latestSaveRequest.current) {
           setDraftSaveError(null);
@@ -224,9 +259,57 @@ export function useRecipeDraft(): UseRecipeDraftResult {
     [draftState],
   );
 
+  /**
+   * Removes the recipe draft after the recipe has been successfully saved.
+   * Waits for pending saves and prevents the completed form from saving again.
+   *
+   * @returns Whether the draft was cleared successfully.
+   */
+  const clearDraft = useCallback(async (): Promise<boolean> => {
+    if (
+      draftState.status !== "ready" ||
+      isDraftFinalized.current ||
+      draftsBeingCleared.has(draftState.draftId)
+    ) {
+      return false;
+    }
+
+    const { draftId, userId } = draftState;
+
+    isDraftFinalized.current = true;
+    draftsBeingCleared.add(draftId);
+    latestSaveRequest.current += 1;
+
+    try {
+      await queueDraftOperation(draftId, async () => {
+        await verifyDraftAccount(draftId, userId);
+        await deleteRecipeDraft(draftId);
+      });
+
+      if (isMounted.current) {
+        setDraftState((currentState) =>
+          currentState.status === "ready" && currentState.draftId === draftId
+            ? { ...currentState, draft: null }
+            : currentState,
+        );
+
+        setDraftSaveError(null);
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Unable to clear recipe draft:", error);
+
+      return false;
+    } finally {
+      draftsBeingCleared.delete(draftId);
+    }
+  }, [draftState]);
+
   return {
     draftState,
     draftSaveError,
     saveDraft,
+    clearDraft,
   };
 }

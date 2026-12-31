@@ -23,6 +23,7 @@ import CreateRecipeForm from "../CreateRecipeForm";
 
 const {
   alertMock,
+  clearDraftMock,
   createRecipeMock,
   getUserMock,
   linkPhotoMock,
@@ -34,6 +35,7 @@ const {
   useRecipeDraftMock,
 } = vi.hoisted(() => ({
   alertMock: vi.fn(),
+  clearDraftMock: vi.fn(),
   createRecipeMock: vi.fn(),
   getUserMock: vi.fn(),
   linkPhotoMock: vi.fn(),
@@ -58,7 +60,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/hooks/useRecipeDraft", () => ({
-  useRecipeDraft: useRecipeDraftMock,
+  useRecipeDraft: () => ({
+    ...useRecipeDraftMock(),
+    clearDraft: clearDraftMock,
+  }),
 }));
 
 vi.mock("@/lib/fonts", () => ({
@@ -139,6 +144,7 @@ beforeEach(() => {
   });
 
   saveDraftMock.mockResolvedValue(true);
+  clearDraftMock.mockResolvedValue(true);
 
   signInWithOAuthMock.mockResolvedValue({
     data: {
@@ -328,6 +334,7 @@ describe("CreateRecipeForm", () => {
       ).toBeInTheDocument();
 
       expect(createRecipeMock).not.toHaveBeenCalled();
+      expect(clearDraftMock).not.toHaveBeenCalled();
     });
   });
 
@@ -724,6 +731,7 @@ describe("CreateRecipeForm", () => {
 
       expect(signInWithOAuthMock).toHaveBeenCalledTimes(1);
       expect(createRecipeMock).not.toHaveBeenCalled();
+      expect(clearDraftMock).not.toHaveBeenCalled();
       expect(pushMock).not.toHaveBeenCalled();
     });
 
@@ -918,6 +926,7 @@ describe("CreateRecipeForm", () => {
 
       expect(signInWithOAuthMock).not.toHaveBeenCalled();
       expect(saveDraftMock).not.toHaveBeenCalled();
+      expect(clearDraftMock).not.toHaveBeenCalled();
     });
   });
 
@@ -963,6 +972,7 @@ describe("CreateRecipeForm", () => {
       expect(
         screen.getByRole("textbox", { name: "Recipe Title" }),
       ).toBeDisabled();
+
       expect(screen.getByLabelText("Cuisine")).toBeDisabled();
       expect(screen.getByLabelText("Cook Time (minutes)")).toBeDisabled();
       expect(screen.getByLabelText("Servings")).toBeDisabled();
@@ -982,6 +992,7 @@ describe("CreateRecipeForm", () => {
       fireEvent.click(saveButton);
 
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).not.toHaveBeenCalled();
       expect(pushMock).not.toHaveBeenCalled();
 
       await act(async () => {
@@ -1000,6 +1011,7 @@ describe("CreateRecipeForm", () => {
       fireEvent.click(saveButton);
 
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
       expect(pushMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1030,6 +1042,7 @@ describe("CreateRecipeForm", () => {
       });
 
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).not.toHaveBeenCalled();
       expect(pushMock).not.toHaveBeenCalled();
 
       expect(screen.getByRole("textbox", { name: "Recipe Title" })).toHaveValue(
@@ -1047,6 +1060,7 @@ describe("CreateRecipeForm", () => {
       });
 
       expect(createRecipeMock).toHaveBeenCalledTimes(2);
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
       expect(pushMock).toHaveBeenCalledTimes(1);
       expect(saveButton).toBeDisabled();
     });
@@ -1093,11 +1107,13 @@ describe("CreateRecipeForm", () => {
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
       expect(uploadPhotoMock).toHaveBeenCalledTimes(1);
       expect(updateRecipeMock).not.toHaveBeenCalled();
+      expect(clearDraftMock).not.toHaveBeenCalled();
       expect(pushMock).not.toHaveBeenCalled();
 
       expect(
         screen.getByRole("textbox", { name: "Recipe Title" }),
       ).toBeDisabled();
+
       expect(screen.getByLabelText("Servings")).toBeDisabled();
 
       fireEvent.click(saveButton);
@@ -1113,6 +1129,7 @@ describe("CreateRecipeForm", () => {
       expect(createRecipeMock).toHaveBeenCalledTimes(1);
       expect(uploadPhotoMock).toHaveBeenCalledTimes(2);
       expect(linkPhotoMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).not.toHaveBeenCalled();
       expect(pushMock).not.toHaveBeenCalled();
 
       const uploadedPhotoPath = uploadPhotoMock.mock.calls[1][0];
@@ -1135,8 +1152,106 @@ describe("CreateRecipeForm", () => {
         image_url: uploadedPhotoPath,
       });
 
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
       expect(pushMock).toHaveBeenCalledTimes(1);
       expect(saveButton).toBeDisabled();
+    });
+
+    it("waits for the draft to be cleared before completing a successful save", async () => {
+      setRestoredDraft(createTestDraft());
+
+      const onSuccess = vi.fn();
+
+      let resolveDraftClear!: (cleared: boolean) => void;
+
+      const pendingDraftClear = new Promise<boolean>((resolve) => {
+        resolveDraftClear = resolve;
+      });
+
+      clearDraftMock.mockReturnValueOnce(pendingDraftClear);
+
+      render(
+        <MantineProvider env="test">
+          <CreateRecipeForm embedded onSuccess={onSuccess} />
+        </MantineProvider>,
+      );
+
+      const titleInput = await screen.findByRole("textbox", {
+        name: "Recipe Title",
+      });
+
+      fireEvent.change(titleInput, {
+        target: { value: "Fresh Homemade Pasta" },
+      });
+
+      await waitFor(() => {
+        expect(saveDraftMock).toHaveBeenCalled();
+      });
+
+      saveDraftMock.mockClear();
+
+      const saveButton = screen.getByRole("button", {
+        name: "Save Recipe",
+      });
+
+      fireEvent.click(saveButton);
+
+      await waitFor(() => {
+        expect(clearDraftMock).toHaveBeenCalledTimes(1);
+      });
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(pushMock).not.toHaveBeenCalled();
+      expect(saveButton).toBeDisabled();
+      expect(titleInput).toBeDisabled();
+
+      expect(clearDraftMock.mock.invocationCallOrder[0]).toBeGreaterThan(
+        createRecipeMock.mock.invocationCallOrder[0],
+      );
+
+      await act(async () => {
+        resolveDraftClear(true);
+      });
+
+      await waitFor(() => {
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith("recipe-1");
+      });
+
+      expect(saveDraftMock).not.toHaveBeenCalled();
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
+      expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it("completes a successful recipe save even when draft cleanup fails", async () => {
+      setRestoredDraft(createTestDraft());
+
+      clearDraftMock.mockResolvedValueOnce(false);
+
+      renderRecipeForm();
+
+      const saveButton = await screen.findByRole("button", {
+        name: "Save Recipe",
+      });
+
+      fireEvent.click(saveButton);
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledWith("/recipes/recipe-1");
+      });
+
+      expect(alertMock).toHaveBeenCalledWith(
+        "Your recipe was saved, but its draft could not be cleared. Please do not save this draft again.",
+      );
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(clearDraftMock).toHaveBeenCalledTimes(1);
+      expect(saveButton).toBeDisabled();
+
+      fireEvent.click(saveButton);
+
+      expect(createRecipeMock).toHaveBeenCalledTimes(1);
+      expect(pushMock).toHaveBeenCalledTimes(1);
     });
   });
 });
