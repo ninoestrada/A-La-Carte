@@ -25,6 +25,7 @@ import { Cormorant_Garamond, Great_Vibes } from "next/font/google";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { getRecipeImage } from "@/lib/recipes/images";
 import type { RecipeSummary } from "@/lib/recipes/types";
 
@@ -32,6 +33,7 @@ import Footer from "./Footer";
 import FullRecipeModal from "./FullRecipeModal";
 import RecipeCarousel from "./RecipeCarousel";
 import RecipeModal from "./RecipeModal";
+
 import classes from "./RecipeMenu.module.css";
 
 type View = "menu" | "gallery";
@@ -71,11 +73,23 @@ const greatVibes = Great_Vibes({
 /**
  * Formats the estimated recipe cost for the menu.
  *
- * @param cost - The estimated recipe cost.
- * @returns The formatted cost or a dash if unavailable.
+ * @param estimate - The estimated recipe cost.
+ * @returns The rounded cost or a dash if unavailable.
  */
-function formatEstimatedCost(cost: number | null | undefined): string {
-  return cost == null ? "—" : `$${Math.round(cost)}`;
+function formatEstimatedCost(
+  estimate: RecipeCostEstimate | null | undefined,
+): string {
+  if (estimate?.status !== "complete" || estimate.totalCost === null) {
+    return "—";
+  }
+
+  const roundedCost = Math.round(estimate.totalCost);
+
+  if (estimate.totalCost > 0 && roundedCost === 0) {
+    return "<1";
+  }
+
+  return String(roundedCost);
 }
 
 /**
@@ -381,7 +395,9 @@ export default function RecipeMenu({
             cuisine={selectedRecipe.cuisine}
             category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
+            servings={selectedRecipe.servings}
             dietaryTags={selectedRecipe.dietary_tags}
+            estimatedCost={selectedRecipe.estimated_cost}
           />
 
           <FullRecipeModal
@@ -395,7 +411,9 @@ export default function RecipeMenu({
             cuisine={selectedRecipe.cuisine}
             category={selectedRecipe.category}
             cookTime={selectedRecipe.cook_time_minutes}
+            servings={selectedRecipe.servings}
             dietaryTags={selectedRecipe.dietary_tags}
+            estimatedCost={selectedRecipe.estimated_cost}
           />
         </>
       )}

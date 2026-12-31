@@ -180,6 +180,7 @@ function convertMealSummary(
     cuisine: recipeCuisine,
     category: recipeCategory,
     cook_time_minutes: null,
+    servings: null,
     dietary_tags: getDietaryTags(recipeCategory),
     estimated_cost: null,
     recipe_ingredients: [],
@@ -201,7 +202,6 @@ function convertMealDetails(
     ...convertMealSummary(meal, cuisineNames),
     recipe_ingredients: getMealIngredients(meal),
     instructions: cleanText(meal.strInstructions),
-    servings: null,
     video_url: cleanText(meal.strYoutube),
     source_url: cleanText(meal.strSource),
   };
