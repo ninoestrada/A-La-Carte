@@ -393,16 +393,18 @@ export default function RecipeModal({
             </Text>
           )}
 
+          {(source !== "themealdb" ||
+            loadedExternalRecipe ||
+            ingredientsError) && (
+            <RecipeCost estimate={recipeEstimatedCost} variant="compact" />
+          )}
+
           {recipeDisplayTags.map((tag) => (
             <Text key={tag} className={classes.recipeMetadata}>
               {tag}
             </Text>
           ))}
         </Group>
-
-        {(source !== "themealdb" ||
-          loadedExternalRecipe ||
-          ingredientsError) && <RecipeCost estimate={recipeEstimatedCost} />}
 
         <Divider className={classes.divider} />
 
