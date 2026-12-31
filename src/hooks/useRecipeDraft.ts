@@ -13,10 +13,16 @@ import {
   loadRecipeDraft,
   type RecipeDraft,
   saveRecipeDraft,
+  type SaveRecipeDraftOptions,
 } from "@/lib/recipes/recipeDraft";
+import {
+  getPendingDraftOperation,
+  queueDraftOperation,
+  verifyDraftAccount,
+} from "@/lib/recipes/recipeDraftOperations";
 import { createClient } from "@/lib/supabase/client";
 
-type RecipeDraftFields = Omit<
+export type RecipeDraftFields = Omit<
   RecipeDraft,
   "id" | "version" | "updatedAt" | "userId"
 >;
@@ -34,83 +40,17 @@ type RecipeDraftState =
       message: string;
     };
 
-interface UseRecipeDraftResult {
+export interface UseRecipeDraftResult {
   draftState: RecipeDraftState;
   draftSaveError: string | null;
-  saveDraft: (fields: RecipeDraftFields) => Promise<boolean>;
+  saveDraft: (
+    fields: RecipeDraftFields,
+    options?: SaveRecipeDraftOptions,
+  ) => Promise<boolean>;
   clearDraft: () => Promise<boolean>;
 }
 
-const draftOperationQueues = new Map<string, Promise<void>>();
 const draftsBeingCleared = new Set<string>();
-
-/**
- * Runs a draft operation after earlier operations for the same draft finish.
- *
- * @param draftId - The ID of the recipe draft.
- * @param operation - The operation to perform.
- * @returns A promise that resolves when the operation finishes.
- */
-function queueDraftOperation(
-  draftId: string,
-  operation: () => Promise<void>,
-): Promise<void> {
-  const previousOperation =
-    draftOperationQueues.get(draftId) ?? Promise.resolve();
-
-  const pendingOperation = previousOperation
-    .catch(() => undefined)
-    .then(operation);
-
-  draftOperationQueues.set(draftId, pendingOperation);
-
-  function removeCompletedOperation() {
-    if (draftOperationQueues.get(draftId) === pendingOperation) {
-      draftOperationQueues.delete(draftId);
-    }
-  }
-
-  void pendingOperation.then(
-    removeCompletedOperation,
-    removeCompletedOperation,
-  );
-
-  return pendingOperation;
-}
-
-/**
- * Checks that the current account is allowed to change the recipe draft.
- *
- * @param draftId - The ID of the recipe draft.
- * @param expectedUserId - The account that owns the form's draft.
- */
-async function verifyDraftAccount(
-  draftId: string,
-  expectedUserId: string | null,
-): Promise<void> {
-  const supabase = createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError && authError.name !== "AuthSessionMissingError") {
-    throw authError;
-  }
-
-  const userId = user?.id ?? null;
-
-  if (userId !== expectedUserId) {
-    throw new Error("The current account has changed.");
-  }
-
-  const existingDraft = await loadRecipeDraft(draftId, userId);
-
-  if (existingDraft.status === "account-mismatch") {
-    throw new Error("The saved recipe draft belongs to another account.");
-  }
-}
 
 /**
  * Loads and saves the recipe draft for the signed-in user or guest.
@@ -153,7 +93,7 @@ export function useRecipeDraft(): UseRecipeDraftResult {
 
         const userId = user?.id ?? null;
         let draftId = getOrCreateRecipeDraftId();
-        let pendingOperation = draftOperationQueues.get(draftId);
+        let pendingOperation = getPendingDraftOperation(draftId);
 
         while (pendingOperation) {
           await pendingOperation;
@@ -161,7 +101,7 @@ export function useRecipeDraft(): UseRecipeDraftResult {
           if (!isActive) return;
 
           draftId = getOrCreateRecipeDraftId();
-          pendingOperation = draftOperationQueues.get(draftId);
+          pendingOperation = getPendingDraftOperation(draftId);
         }
 
         const draftResult = await loadRecipeDraft(draftId, userId);
@@ -190,7 +130,7 @@ export function useRecipeDraft(): UseRecipeDraftResult {
         setDraftState({
           status: "unavailable",
           message:
-            "Your recipe draft could not be loaded. You can still create a recipe.",
+            "Your recipe draft could not be loaded. Recipe draft storage is required before saving.",
         });
       }
     }
@@ -207,10 +147,14 @@ export function useRecipeDraft(): UseRecipeDraftResult {
    * Saves the current recipe fields and photo to browser storage.
    *
    * @param fields - The current recipe information.
+   * @param options - Whether a rejected submission can be edited again.
    * @returns Whether the draft was saved successfully.
    */
   const saveDraft = useCallback(
-    async (fields: RecipeDraftFields): Promise<boolean> => {
+    async (
+      fields: RecipeDraftFields,
+      options?: SaveRecipeDraftOptions,
+    ): Promise<boolean> => {
       if (
         draftState.status !== "ready" ||
         isDraftFinalized.current ||
@@ -236,7 +180,12 @@ export function useRecipeDraft(): UseRecipeDraftResult {
           }
 
           await verifyDraftAccount(draft.id, draft.userId);
-          await saveRecipeDraft(draft);
+
+          if (options) {
+            await saveRecipeDraft(draft, options);
+          } else {
+            await saveRecipeDraft(draft);
+          }
         });
 
         if (isMounted.current && saveRequest === latestSaveRequest.current) {
@@ -261,7 +210,7 @@ export function useRecipeDraft(): UseRecipeDraftResult {
 
   /**
    * Removes the recipe draft after the recipe has been successfully saved.
-   * Waits for pending saves and prevents the completed form from saving again.
+   * Waits for pending saves and keeps the completed form from saving again.
    *
    * @returns Whether the draft was cleared successfully.
    */

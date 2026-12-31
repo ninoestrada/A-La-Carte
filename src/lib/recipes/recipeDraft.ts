@@ -37,11 +37,16 @@ const recipeDraftSchema = z.object({
   ingredients: z.array(recipeDraftIngredientSchema),
   instructions: z.array(z.string()),
   photo: recipeDraftPhotoSchema.nullable(),
+  submissionPending: z.literal(true).optional(),
 });
 
 type RecipeDraftPhoto = z.infer<typeof recipeDraftPhotoSchema>;
 
 export type RecipeDraft = z.infer<typeof recipeDraftSchema>;
+
+export interface SaveRecipeDraftOptions {
+  releaseSubmission?: boolean;
+}
 
 export type RecipeDraftLoadResult =
   | { status: "restored"; draft: RecipeDraft }
@@ -127,8 +132,12 @@ export function getOrCreateRecipeDraftId(): string {
  * Saves a new recipe draft or updates an existing one.
  *
  * @param draft - The recipe draft to save.
+ * @param options - Whether a rejected submission can be edited again.
  */
-export async function saveRecipeDraft(draft: RecipeDraft): Promise<void> {
+export async function saveRecipeDraft(
+  draft: RecipeDraft,
+  options: SaveRecipeDraftOptions = {},
+): Promise<void> {
   const database = await openRecipeDraftDatabase();
 
   try {
@@ -136,6 +145,8 @@ export async function saveRecipeDraft(draft: RecipeDraft): Promise<void> {
       const transaction = database.transaction(DRAFT_STORE_NAME, "readwrite");
 
       const draftStore = transaction.objectStore(DRAFT_STORE_NAME);
+      const loadRequest = draftStore.get(draft.id);
+      let saveError: Error | undefined;
 
       transaction.oncomplete = () => {
         resolve();
@@ -149,14 +160,54 @@ export async function saveRecipeDraft(draft: RecipeDraft): Promise<void> {
 
       transaction.onabort = () => {
         reject(
-          transaction.error ?? new Error("The recipe draft was not saved."),
+          saveError ??
+            transaction.error ??
+            new Error("The recipe draft was not saved."),
         );
       };
 
-      draftStore.put({
-        ...draft,
-        updatedAt: Date.now(),
-      });
+      loadRequest.onsuccess = () => {
+        const result = recipeDraftSchema.safeParse(loadRequest.result);
+        const existingDraft = result.success ? result.data : null;
+
+        if (existingDraft?.userId && existingDraft.userId !== draft.userId) {
+          saveError = new Error(
+            "The saved recipe draft belongs to another account.",
+          );
+          transaction.abort();
+          return;
+        }
+
+        if (options.releaseSubmission) {
+          if (
+            !existingDraft?.submissionPending ||
+            existingDraft.userId !== draft.userId
+          ) {
+            saveError = new Error(
+              "The submitted recipe draft could not be found.",
+            );
+            transaction.abort();
+            return;
+          }
+
+          const editableDraft = { ...existingDraft };
+          delete editableDraft.submissionPending;
+
+          draftStore.put({ ...editableDraft, updatedAt: Date.now() });
+          return;
+        }
+
+        if (existingDraft?.submissionPending) {
+          saveError = new Error("The recipe draft has already been submitted.");
+          transaction.abort();
+          return;
+        }
+
+        draftStore.put({
+          ...draft,
+          updatedAt: Date.now(),
+        });
+      };
     });
   } finally {
     database.close();
@@ -216,7 +267,10 @@ export async function loadRecipeDraft(
       return { status: "account-mismatch" };
     }
 
-    if (Date.now() - draft.updatedAt > DRAFT_MAX_AGE_MS) {
+    if (
+      !draft.submissionPending &&
+      Date.now() - draft.updatedAt > DRAFT_MAX_AGE_MS
+    ) {
       return { status: "expired" };
     }
 
