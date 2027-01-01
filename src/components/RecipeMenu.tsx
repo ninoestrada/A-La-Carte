@@ -21,14 +21,16 @@ import {
   IconList,
   IconPhoto,
 } from "@tabler/icons-react";
-import { Cormorant_Garamond, Great_Vibes } from "next/font/google";
+import { Cormorant_Garamond } from "next/font/google";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { useHomepageAnimations } from "@/hooks/useHomepageAnimations";
 import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { getRecipeImage } from "@/lib/recipes/images";
 import type { RecipeSummary } from "@/lib/recipes/types";
 
+import AnimatedMenuTitle from "./AnimatedMenuTitle";
 import Footer from "./Footer";
 import FullRecipeModal from "./FullRecipeModal";
 import RecipeCarousel from "./RecipeCarousel";
@@ -59,12 +61,6 @@ interface RecipeMenuProps {
 const RECIPES_PER_PAGE = 5;
 
 const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: "400",
-  display: "swap",
-});
-
-const greatVibes = Great_Vibes({
   subsets: ["latin"],
   weight: "400",
   display: "swap",
@@ -108,6 +104,8 @@ export default function RecipeMenu({
   searchResults,
   searchLoading,
 }: RecipeMenuProps) {
+  const menuRef = useHomepageAnimations();
+
   const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
     null,
@@ -154,29 +152,29 @@ export default function RecipeMenu({
   }
 
   return (
-    <Box className={classes.menu}>
+    <Box ref={menuRef} className={classes.menu}>
       <Stack gap="xl">
         {navigation}
 
         <Box ta="center">
-          <Title
-            order={1}
-            fw={400}
-            className={`${greatVibes.className} ${classes.menuTitle}`}
-          >
-            À La Carte
-          </Title>
+          <AnimatedMenuTitle />
 
-          <Text className={`${cormorant.className} ${classes.menuTagline}`}>
+          <Text
+            data-homepage-tagline
+            className={`${cormorant.className} ${classes.menuTagline}`}
+          >
             A collection of recipes
           </Text>
 
-          <Text className={`${cormorant.className} ${classes.menuNote}`}>
+          <Text
+            data-homepage-cost-note
+            className={`${cormorant.className} ${classes.menuNote}`}
+          >
             Estimated ingredient costs (USD)
           </Text>
         </Box>
 
-        <Divider color="#c9b99d" />
+        <Divider data-homepage-divider color="#c9b99d" />
 
         {searchQuery ? (
           <>

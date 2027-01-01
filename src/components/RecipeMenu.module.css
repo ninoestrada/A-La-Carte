@@ -22,12 +22,6 @@
 
 /* ---------------------------------------- Menu Typography ---------------------------------------- */
 
-.menuTitle {
-  color: #302820;
-  font-size: clamp(56px, 7vw, 88px);
-  line-height: 1.35;
-}
-
 .menuTagline {
   color: #51483f;
   font-family: inherit;
@@ -181,10 +175,6 @@
   .menu {
     width: calc(100% - 24px);
     padding: 24px 16px;
-  }
-
-  .menuTitle {
-    font-size: 58px;
   }
 
   .sectionTitle {
