@@ -26,6 +26,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHomepageAnimations } from "@/hooks/useHomepageAnimations";
+import { useRecipePaginationAnimations } from "@/hooks/useRecipePaginationAnimations";
 import { useRecipeSectionAnimations } from "@/hooks/useRecipeSectionAnimations";
 import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { getRecipeImage } from "@/lib/recipes/images";
@@ -119,6 +120,12 @@ export default function RecipeMenu({
     "closed",
   );
 
+  const animatePageChange = useRecipePaginationAnimations(
+    menuRef,
+    sectionPages,
+    Boolean(searchQuery),
+  );
+
   /**
    * Opens the selected recipe preview.
    *
@@ -144,16 +151,23 @@ export default function RecipeMenu({
   }
 
   /**
-   * Changes the page of a recipe section.
+   * Animates the recipes when changing pages within a section.
    *
    * @param sectionId - The recipe section ID.
+   * @param currentPage - The page currently being displayed.
    * @param nextPage - The page to display.
    */
-  function changePage(sectionId: string, nextPage: number) {
-    setSectionPages((previous) => ({
-      ...previous,
-      [sectionId]: nextPage,
-    }));
+  function changePage(
+    sectionId: string,
+    currentPage: number,
+    nextPage: number,
+  ) {
+    animatePageChange(sectionId, currentPage, nextPage, () => {
+      setSectionPages((previous) => ({
+        ...previous,
+        [sectionId]: nextPage,
+      }));
+    });
   }
 
   return (
@@ -314,12 +328,17 @@ export default function RecipeMenu({
                       </Text>
                     ) : sectionView === "menu" ? (
                       <>
-                        <Stack gap={2} className={classes.recipeList}>
+                        <Stack
+                          gap={2}
+                          className={classes.recipeList}
+                          data-recipe-list
+                        >
                           {visibleRecipes.map((recipe) => (
                             <button
                               key={`${recipe.source}:${recipe.id}`}
                               type="button"
                               className={classes.recipeRow}
+                              data-recipe-row
                               onClick={() => openRecipe(recipe)}
                             >
                               <span
@@ -351,7 +370,11 @@ export default function RecipeMenu({
                                 disabled={currentPage === 0}
                                 aria-label="Previous five recipes"
                                 onClick={() =>
-                                  changePage(section.id, currentPage - 1)
+                                  changePage(
+                                    section.id,
+                                    currentPage,
+                                    currentPage - 1,
+                                  )
                                 }
                               >
                                 <IconChevronUp size={22} stroke={1.7} />
@@ -370,7 +393,11 @@ export default function RecipeMenu({
                                 disabled={currentPage === totalPages - 1}
                                 aria-label="Next five recipes"
                                 onClick={() =>
-                                  changePage(section.id, currentPage + 1)
+                                  changePage(
+                                    section.id,
+                                    currentPage,
+                                    currentPage + 1,
+                                  )
                                 }
                               >
                                 <IconChevronDown size={22} stroke={1.7} />

@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe menu tests.
- * Checks that external recipes display and open correctly.
+ * Checks recipe browsing, pagination, and opening recipes.
  */
 
 import { MantineProvider } from "@mantine/core";
@@ -113,7 +113,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderRecipeMenu(view: "menu" | "gallery") {
+/**
+ * Displays the recipe menu for testing.
+ *
+ * @param view - Whether to display menu or gallery view.
+ * @param recipes - The recipes to display.
+ * @returns The recipe menu test component.
+ */
+function renderRecipeMenu(
+  view: "menu" | "gallery",
+  recipes = [externalRecipe, localRecipe],
+) {
   return (
     <MantineProvider env="test">
       <RecipeMenu
@@ -121,7 +131,7 @@ function renderRecipeMenu(view: "menu" | "gallery") {
           {
             id: "italian",
             title: "Italian",
-            recipes: [externalRecipe, localRecipe],
+            recipes,
           },
         ]}
         globalView={view}
@@ -148,6 +158,60 @@ describe("RecipeMenu", () => {
 
     expect(screen.getByText(externalRecipe.title)).toBeInTheDocument();
     expect(screen.getByText(localRecipe.title)).toBeInTheDocument();
+  });
+
+  it("displays the correct recipes when moving between menu pages", () => {
+    vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    const recipes = Array.from({ length: 6 }, (_, index) => ({
+      ...localRecipe,
+      id: `local-${index + 1}`,
+      title: `Recipe ${index + 1}`,
+    }));
+
+    render(renderRecipeMenu("menu", recipes));
+
+    const previousButton = screen.getByRole("button", {
+      name: "Previous five recipes",
+    });
+
+    const nextButton = screen.getByRole("button", {
+      name: "Next five recipes",
+    });
+
+    expect(previousButton).toBeDisabled();
+    expect(nextButton).toBeEnabled();
+    expect(screen.getByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByText("Recipe 1")).toBeInTheDocument();
+    expect(screen.getByText("Recipe 5")).toBeInTheDocument();
+    expect(screen.queryByText("Recipe 6")).not.toBeInTheDocument();
+
+    fireEvent.click(nextButton);
+
+    expect(screen.getByText("2 / 2")).toBeInTheDocument();
+    expect(screen.getByText("Recipe 6")).toBeInTheDocument();
+    expect(screen.queryByText("Recipe 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recipe 5")).not.toBeInTheDocument();
+    expect(previousButton).toBeEnabled();
+    expect(nextButton).toBeDisabled();
+
+    fireEvent.click(previousButton);
+
+    expect(screen.getByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByText("Recipe 1")).toBeInTheDocument();
+    expect(screen.getByText("Recipe 5")).toBeInTheDocument();
+    expect(screen.queryByText("Recipe 6")).not.toBeInTheDocument();
+    expect(previousButton).toBeDisabled();
+    expect(nextButton).toBeEnabled();
   });
 
   it("opens the preview and full recipe for an external recipe", async () => {
