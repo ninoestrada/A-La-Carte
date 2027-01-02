@@ -122,6 +122,7 @@ export default function RecipeMenu({
   const readySections = useRecipeSectionAnimations(
     menuRef,
     Boolean(searchQuery),
+    sections.map((section) => section.id),
   );
 
   const animatePageChange = useRecipePaginationAnimations(

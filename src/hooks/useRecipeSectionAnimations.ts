@@ -145,11 +145,13 @@ function createSectionReveal(section: HTMLElement) {
  *
  * @param menuRef - The recipe menu container ref.
  * @param isSearching - Whether recipe search is active.
+ * @param sectionIds - The IDs of the current recipe sections.
  * @returns The sections ready to reveal their recipes.
  */
 export function useRecipeSectionAnimations(
   menuRef: RefObject<HTMLDivElement | null>,
   isSearching: boolean,
+  sectionIds: string[],
 ) {
   const revealedSections = useRef(new Set<string>());
   const hasRegisteredSections = useRef(false);
@@ -157,6 +159,7 @@ export function useRecipeSectionAnimations(
   const [readySections, setReadySections] = useState<Set<string>>(
     () => new Set(),
   );
+  const sectionIdsKey = JSON.stringify(sectionIds);
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
@@ -299,7 +302,7 @@ export function useRecipeSectionAnimations(
         handleMotionPreferenceChange,
       );
     };
-  }, [isSearching, menuRef]);
+  }, [isSearching, menuRef, sectionIdsKey]);
 
   return readySections;
 }

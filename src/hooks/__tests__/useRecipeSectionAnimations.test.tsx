@@ -114,19 +114,22 @@ function mockSectionPosition(top: number) {
 /**
  * Displays recipe section animation targets for testing.
  *
- * @param props - The current search query.
+ * @param props - The current search query and whether My Recipes is displayed.
  * @returns The recipe section animation test component.
  */
 function RecipeSectionAnimationTest({
   searchQuery = "",
+  showMyRecipes = false,
 }: {
   searchQuery?: string;
+  showMyRecipes?: boolean;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const readySections = useRecipeSectionAnimations(
     menuRef,
     Boolean(searchQuery),
+    showMyRecipes ? ["italian", "my-recipes"] : ["italian"],
   );
 
   return (
@@ -134,22 +137,34 @@ function RecipeSectionAnimationTest({
       {searchQuery ? (
         <p>Search results for {searchQuery}</p>
       ) : (
-        <section data-recipe-section="italian">
-          <h2 data-recipe-section-heading>Italian</h2>
+        <>
+          <section data-recipe-section="italian">
+            <h2 data-recipe-section-heading>Italian</h2>
 
-          <button data-recipe-section-controls>Gallery</button>
+            <button data-recipe-section-controls>Gallery</button>
 
-          <button>
-            <span data-recipe-name>Homemade Pasta</span>
-            <span data-recipe-price>$5</span>
-          </button>
+            <button>
+              <span data-recipe-name>Homemade Pasta</span>
+              <span data-recipe-price>$5</span>
+            </button>
 
-          <hr data-recipe-section-divider />
+            <hr data-recipe-section-divider />
 
-          <p data-testid="section-readiness">
-            {readySections.has("italian") ? "Ready" : "Waiting"}
-          </p>
-        </section>
+            <p data-testid="section-readiness">
+              {readySections.has("italian") ? "Ready" : "Waiting"}
+            </p>
+          </section>
+
+          {showMyRecipes && (
+            <section data-recipe-section="my-recipes">
+              <h2 data-recipe-section-heading>My Recipes</h2>
+
+              <p data-testid="my-recipes-readiness">
+                {readySections.has("my-recipes") ? "Ready" : "Waiting"}
+              </p>
+            </section>
+          )}
+        </>
       )}
     </div>
   );
@@ -321,6 +336,40 @@ describe("useRecipeSectionAnimations", () => {
       expect(animationMocks.createTimeline).toHaveBeenCalledTimes(1);
 
       expect(screen.getByTestId("section-readiness")).toHaveTextContent(
+        "Ready",
+      );
+    });
+
+    it("reveals newly added sections without replaying existing sections", () => {
+      const { rerender } = render(<RecipeSectionAnimationTest />);
+
+      revealSection();
+
+      rerender(<RecipeSectionAnimationTest showMyRecipes />);
+
+      expect(animationMocks.createTimeline).toHaveBeenCalledTimes(2);
+      expect(animationMocks.createScrollTrigger).toHaveBeenCalledTimes(2);
+
+      expect(screen.getByTestId("section-readiness")).toHaveTextContent(
+        "Ready",
+      );
+
+      expect(screen.getByTestId("my-recipes-readiness")).toHaveTextContent(
+        "Waiting",
+      );
+
+      const [trigger] = animationMocks.createScrollTrigger.mock.calls[1];
+      const timeline = animationMocks.createTimeline.mock.results[1].value;
+      const [markSectionReady] = timeline.call.mock.calls[0];
+
+      act(() => {
+        trigger.onEnter();
+        markSectionReady();
+      });
+
+      expect(timeline.play).toHaveBeenCalledTimes(1);
+
+      expect(screen.getByTestId("my-recipes-readiness")).toHaveTextContent(
         "Ready",
       );
     });
