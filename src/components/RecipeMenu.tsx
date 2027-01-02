@@ -26,6 +26,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHomepageAnimations } from "@/hooks/useHomepageAnimations";
+import { useRecipeSectionAnimations } from "@/hooks/useRecipeSectionAnimations";
 import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { getRecipeImage } from "@/lib/recipes/images";
 import type { RecipeSummary } from "@/lib/recipes/types";
@@ -105,6 +106,10 @@ export default function RecipeMenu({
   searchLoading,
 }: RecipeMenuProps) {
   const menuRef = useHomepageAnimations();
+  const readySections = useRecipeSectionAnimations(
+    menuRef,
+    Boolean(searchQuery),
+  );
 
   const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
@@ -229,7 +234,7 @@ export default function RecipeMenu({
               );
 
               return (
-                <Box key={section.id}>
+                <Box key={section.id} data-recipe-section={section.id}>
                   <Group
                     justify="space-between"
                     align="center"
@@ -239,6 +244,7 @@ export default function RecipeMenu({
                     <Box w={72} />
 
                     <Title
+                      data-recipe-section-heading
                       order={2}
                       fw={400}
                       ta="center"
@@ -247,7 +253,13 @@ export default function RecipeMenu({
                       {section.title}
                     </Title>
 
-                    <Group gap={4} w={72} justify="flex-end" wrap="nowrap">
+                    <Group
+                      data-recipe-section-controls
+                      gap={4}
+                      w={72}
+                      justify="flex-end"
+                      wrap="nowrap"
+                    >
                       <Tooltip
                         label={`${section.title}: Menu view`}
                         classNames={{ tooltip: classes.menuTooltip }}
@@ -310,11 +322,14 @@ export default function RecipeMenu({
                               className={classes.recipeRow}
                               onClick={() => openRecipe(recipe)}
                             >
-                              <span className={classes.recipeName}>
+                              <span
+                                data-recipe-name
+                                className={classes.recipeName}
+                              >
                                 {recipe.title}
                               </span>
 
-                              <span className={classes.price}>
+                              <span data-recipe-price className={classes.price}>
                                 {formatEstimatedCost(recipe.estimated_cost)}
                               </span>
                             </button>
@@ -365,11 +380,19 @@ export default function RecipeMenu({
                         )}
                       </>
                     ) : (
-                      <RecipeCarousel title="" recipes={section.recipes} />
+                      <RecipeCarousel
+                        title=""
+                        recipes={section.recipes}
+                        isSectionReady={readySections.has(section.id)}
+                      />
                     )}
                   </Box>
 
-                  <Divider color="#c9b99d" mt="xl" />
+                  <Divider
+                    data-recipe-section-divider
+                    color="#c9b99d"
+                    mt="xl"
+                  />
                 </Box>
               );
             })}
