@@ -26,19 +26,21 @@ interface RecipeCarouselProps {
   title: string;
   recipes: RecipeSummary[];
   isSectionReady?: boolean;
+  staggerReveals?: boolean;
 }
 
 /**
  * Displays recipes in a scrollable carousel.
  * Reveals recipe cards when their section is ready and they enter view.
  *
- * @param props - The carousel title, recipes, and section readiness.
+ * @param props - The carousel title, recipes, and reveal settings.
  * @returns The recipe carousel.
  */
 export default function RecipeCarousel({
   title,
   recipes,
   isSectionReady = true,
+  staggerReveals = true,
 }: RecipeCarouselProps) {
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
     null,
@@ -108,7 +110,7 @@ export default function RecipeCarousel({
             return;
           }
 
-          if (motionPreference.matches) {
+          if (motionPreference.matches || !staggerReveals) {
             revealRecipe(recipeKey);
             return;
           }
@@ -159,7 +161,7 @@ export default function RecipeCarousel({
         clearTimeout(timeout);
       });
     };
-  }, [embla, isSectionReady, recipes]);
+  }, [embla, isSectionReady, recipes, staggerReveals]);
 
   /**
    * Opens the selected recipe preview.

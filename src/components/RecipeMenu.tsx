@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe menu.
- * Displays recipe sections and allows users to browse and open recipes.
+ * Displays recipe sections, search results, and recipe previews.
  */
 
 "use client";
@@ -28,6 +28,8 @@ import type { ReactNode } from "react";
 import { useHomepageAnimations } from "@/hooks/useHomepageAnimations";
 import { useRecipePaginationAnimations } from "@/hooks/useRecipePaginationAnimations";
 import { useRecipeSectionAnimations } from "@/hooks/useRecipeSectionAnimations";
+import { useSettledSearch } from "@/hooks/useSettledSearch";
+
 import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { getRecipeImage } from "@/lib/recipes/images";
 import type { RecipeSummary } from "@/lib/recipes/types";
@@ -91,7 +93,7 @@ function formatEstimatedCost(
 }
 
 /**
- * Displays recipes in menu or gallery view.
+ * Displays recipes in menu or gallery view and shows matching search results.
  *
  * @param props - Recipes, view settings, and search results.
  * @returns The recipe menu.
@@ -106,12 +108,6 @@ export default function RecipeMenu({
   searchResults,
   searchLoading,
 }: RecipeMenuProps) {
-  const menuRef = useHomepageAnimations();
-  const readySections = useRecipeSectionAnimations(
-    menuRef,
-    Boolean(searchQuery),
-  );
-
   const [sectionPages, setSectionPages] = useState<Record<string, number>>({});
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeSummary | null>(
     null,
@@ -120,11 +116,20 @@ export default function RecipeMenu({
     "closed",
   );
 
+  const menuRef = useHomepageAnimations();
+
+  const readySections = useRecipeSectionAnimations(
+    menuRef,
+    Boolean(searchQuery),
+  );
+
   const animatePageChange = useRecipePaginationAnimations(
     menuRef,
     sectionPages,
     Boolean(searchQuery),
   );
+
+  const isSearchSettled = useSettledSearch(searchQuery);
 
   /**
    * Opens the selected recipe preview.
@@ -198,7 +203,11 @@ export default function RecipeMenu({
         {searchQuery ? (
           <>
             {searchResults.length > 0 && (
-              <RecipeCarousel title="Search Results" recipes={searchResults} />
+              <RecipeCarousel
+                title="Search Results"
+                recipes={searchResults}
+                staggerReveals={isSearchSettled}
+              />
             )}
 
             {searchLoading ? (

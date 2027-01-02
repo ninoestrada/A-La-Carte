@@ -1,6 +1,6 @@
 /**
  * Tests À La Carte's recipe carousel.
- * Checks card reveals, reduced motion, and animation cleanup.
+ * Checks card reveals, search results, reduced motion, and animation cleanup.
  */
 
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -269,6 +269,62 @@ describe("RecipeCarousel", () => {
       );
 
       expect(screen.getByTestId("Margherita Pizza")).toHaveTextContent(
+        "Revealed",
+      );
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe("search result reveals", () => {
+    it("staggers new results after typing stops and cancels pending reveals when typing resumes", () => {
+      const { rerender } = render(
+        <RecipeCarousel
+          title="Search Results"
+          recipes={recipes.slice(0, 1)}
+          staggerReveals={false}
+        />,
+      );
+
+      expect(screen.getByTestId("Homemade Pasta")).toHaveTextContent(
+        "Revealed",
+      );
+
+      carouselMocks.slidesInView.mockReturnValue([0, 1, 2]);
+
+      rerender(
+        <RecipeCarousel
+          title="Search Results"
+          recipes={recipes}
+          staggerReveals
+        />,
+      );
+
+      advanceRevealTimers(0);
+
+      expect(screen.getByTestId("Homemade Pasta")).toHaveTextContent(
+        "Revealed",
+      );
+
+      expect(screen.getByTestId("Margherita Pizza")).toHaveTextContent(
+        "Revealed",
+      );
+
+      expect(screen.getByTestId("Mushroom Risotto")).toHaveTextContent(
+        "Waiting",
+      );
+
+      advanceRevealTimers(40);
+
+      rerender(
+        <RecipeCarousel
+          title="Search Results"
+          recipes={recipes}
+          staggerReveals={false}
+        />,
+      );
+
+      expect(screen.getByTestId("Mushroom Risotto")).toHaveTextContent(
         "Revealed",
       );
 
