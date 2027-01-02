@@ -1,6 +1,6 @@
 /**
  * À La Carte's recipe menu.
- * Displays recipe sections and allows users to browse and open recipes.
+ * Displays recipe sections, search results, and recipe previews.
  */
 
 "use client";
@@ -21,14 +21,21 @@ import {
   IconList,
   IconPhoto,
 } from "@tabler/icons-react";
-import { Cormorant_Garamond, Great_Vibes } from "next/font/google";
+import { Cormorant_Garamond } from "next/font/google";
 import { useState } from "react";
 import type { ReactNode } from "react";
+
+import { useHomepageAnimations } from "@/hooks/useHomepageAnimations";
+import { useRecipePaginationAnimations } from "@/hooks/useRecipePaginationAnimations";
+import { useRecipeSectionAnimations } from "@/hooks/useRecipeSectionAnimations";
+import { useRecipeViewAnimations } from "@/hooks/useRecipeViewAnimations";
+import { useSettledSearch } from "@/hooks/useSettledSearch";
 
 import type { RecipeCostEstimate } from "@/lib/pricing/types";
 import { getRecipeImage } from "@/lib/recipes/images";
 import type { RecipeSummary } from "@/lib/recipes/types";
 
+import AnimatedMenuTitle from "./AnimatedMenuTitle";
 import Footer from "./Footer";
 import FullRecipeModal from "./FullRecipeModal";
 import RecipeCarousel from "./RecipeCarousel";
@@ -64,12 +71,6 @@ const cormorant = Cormorant_Garamond({
   display: "swap",
 });
 
-const greatVibes = Great_Vibes({
-  subsets: ["latin"],
-  weight: "400",
-  display: "swap",
-});
-
 /**
  * Formats the estimated recipe cost for the menu.
  *
@@ -93,7 +94,7 @@ function formatEstimatedCost(
 }
 
 /**
- * Displays recipes in menu or gallery view.
+ * Displays recipes in menu or gallery view and shows matching search results.
  *
  * @param props - Recipes, view settings, and search results.
  * @returns The recipe menu.
@@ -115,6 +116,27 @@ export default function RecipeMenu({
   const [recipeView, setRecipeView] = useState<"closed" | "preview" | "full">(
     "closed",
   );
+
+  const menuRef = useHomepageAnimations();
+
+  const readySections = useRecipeSectionAnimations(
+    menuRef,
+    Boolean(searchQuery),
+    sections.map((section) => section.id),
+  );
+
+  const animatePageChange = useRecipePaginationAnimations(
+    menuRef,
+    sectionPages,
+    Boolean(searchQuery),
+  );
+
+  const animateViewChange = useRecipeViewAnimations(
+    menuRef,
+    Boolean(searchQuery),
+  );
+
+  const isSearchSettled = useSettledSearch(searchQuery);
 
   /**
    * Opens the selected recipe preview.
@@ -141,47 +163,71 @@ export default function RecipeMenu({
   }
 
   /**
-   * Changes the page of a recipe section.
+   * Animates the recipes when changing pages within a section.
    *
    * @param sectionId - The recipe section ID.
+   * @param currentPage - The page currently being displayed.
    * @param nextPage - The page to display.
    */
-  function changePage(sectionId: string, nextPage: number) {
-    setSectionPages((previous) => ({
-      ...previous,
-      [sectionId]: nextPage,
-    }));
+  function changePage(
+    sectionId: string,
+    currentPage: number,
+    nextPage: number,
+  ) {
+    animatePageChange(sectionId, currentPage, nextPage, () => {
+      setSectionPages((previous) => ({
+        ...previous,
+        [sectionId]: nextPage,
+      }));
+    });
+  }
+
+  /**
+   * Animates the recipes when switching between menu and gallery views.
+   *
+   * @param sectionId - The recipe section ID.
+   * @param currentView - The view currently being displayed.
+   * @param nextView - The view to display.
+   */
+  function changeView(sectionId: string, currentView: View, nextView: View) {
+    animateViewChange(sectionId, currentView, nextView, () => {
+      onSectionViewChange(sectionId, nextView);
+    });
   }
 
   return (
-    <Box className={classes.menu}>
+    <Box ref={menuRef} className={classes.menu}>
       <Stack gap="xl">
         {navigation}
 
         <Box ta="center">
-          <Title
-            order={1}
-            fw={400}
-            className={`${greatVibes.className} ${classes.menuTitle}`}
-          >
-            À La Carte
-          </Title>
+          <AnimatedMenuTitle />
 
-          <Text className={`${cormorant.className} ${classes.menuTagline}`}>
+          <Text
+            data-homepage-tagline
+            className={`${cormorant.className} ${classes.menuTagline}`}
+          >
             A collection of recipes
           </Text>
 
-          <Text className={`${cormorant.className} ${classes.menuNote}`}>
+          <Text
+            data-homepage-cost-note
+            className={`${cormorant.className} ${classes.menuNote}`}
+          >
             Estimated ingredient costs (USD)
           </Text>
         </Box>
 
-        <Divider color="#c9b99d" />
+        <Divider data-homepage-divider color="#c9b99d" />
 
         {searchQuery ? (
           <>
             {searchResults.length > 0 && (
-              <RecipeCarousel title="Search Results" recipes={searchResults} />
+              <RecipeCarousel
+                title="Search Results"
+                recipes={searchResults}
+                staggerReveals={isSearchSettled}
+              />
             )}
 
             {searchLoading ? (
@@ -231,7 +277,7 @@ export default function RecipeMenu({
               );
 
               return (
-                <Box key={section.id}>
+                <Box key={section.id} data-recipe-section={section.id}>
                   <Group
                     justify="space-between"
                     align="center"
@@ -241,6 +287,7 @@ export default function RecipeMenu({
                     <Box w={72} />
 
                     <Title
+                      data-recipe-section-heading
                       order={2}
                       fw={400}
                       ta="center"
@@ -249,7 +296,13 @@ export default function RecipeMenu({
                       {section.title}
                     </Title>
 
-                    <Group gap={4} w={72} justify="flex-end" wrap="nowrap">
+                    <Group
+                      data-recipe-section-controls
+                      gap={4}
+                      w={72}
+                      justify="flex-end"
+                      wrap="nowrap"
+                    >
                       <Tooltip
                         label={`${section.title}: Menu view`}
                         classNames={{ tooltip: classes.menuTooltip }}
@@ -262,7 +315,7 @@ export default function RecipeMenu({
                           aria-label={`${section.title}: Menu view`}
                           aria-pressed={sectionView === "menu"}
                           onClick={() =>
-                            onSectionViewChange(section.id, "menu")
+                            changeView(section.id, sectionView, "menu")
                           }
                         >
                           <IconList size={16} />
@@ -283,7 +336,7 @@ export default function RecipeMenu({
                           aria-label={`${section.title}: Gallery view`}
                           aria-pressed={sectionView === "gallery"}
                           onClick={() =>
-                            onSectionViewChange(section.id, "gallery")
+                            changeView(section.id, sectionView, "gallery")
                           }
                         >
                           <IconPhoto size={16} />
@@ -292,7 +345,7 @@ export default function RecipeMenu({
                     </Group>
                   </Group>
 
-                  <Box key={sectionView} className={classes.viewTransition}>
+                  <Box key={sectionView} data-recipe-view={sectionView}>
                     {section.recipes.length === 0 ? (
                       <Text
                         ta="center"
@@ -304,19 +357,27 @@ export default function RecipeMenu({
                       </Text>
                     ) : sectionView === "menu" ? (
                       <>
-                        <Stack gap={2} className={classes.recipeList}>
+                        <Stack
+                          gap={2}
+                          className={classes.recipeList}
+                          data-recipe-list
+                        >
                           {visibleRecipes.map((recipe) => (
                             <button
                               key={`${recipe.source}:${recipe.id}`}
                               type="button"
                               className={classes.recipeRow}
+                              data-recipe-row
                               onClick={() => openRecipe(recipe)}
                             >
-                              <span className={classes.recipeName}>
+                              <span
+                                data-recipe-name
+                                className={classes.recipeName}
+                              >
                                 {recipe.title}
                               </span>
 
-                              <span className={classes.price}>
+                              <span data-recipe-price className={classes.price}>
                                 {formatEstimatedCost(recipe.estimated_cost)}
                               </span>
                             </button>
@@ -338,7 +399,11 @@ export default function RecipeMenu({
                                 disabled={currentPage === 0}
                                 aria-label="Previous five recipes"
                                 onClick={() =>
-                                  changePage(section.id, currentPage - 1)
+                                  changePage(
+                                    section.id,
+                                    currentPage,
+                                    currentPage - 1,
+                                  )
                                 }
                               >
                                 <IconChevronUp size={22} stroke={1.7} />
@@ -357,7 +422,11 @@ export default function RecipeMenu({
                                 disabled={currentPage === totalPages - 1}
                                 aria-label="Next five recipes"
                                 onClick={() =>
-                                  changePage(section.id, currentPage + 1)
+                                  changePage(
+                                    section.id,
+                                    currentPage,
+                                    currentPage + 1,
+                                  )
                                 }
                               >
                                 <IconChevronDown size={22} stroke={1.7} />
@@ -367,11 +436,19 @@ export default function RecipeMenu({
                         )}
                       </>
                     ) : (
-                      <RecipeCarousel title="" recipes={section.recipes} />
+                      <RecipeCarousel
+                        title=""
+                        recipes={section.recipes}
+                        isSectionReady={readySections.has(section.id)}
+                      />
                     )}
                   </Box>
 
-                  <Divider color="#c9b99d" mt="xl" />
+                  <Divider
+                    data-recipe-section-divider
+                    color="#c9b99d"
+                    mt="xl"
+                  />
                 </Box>
               );
             })}

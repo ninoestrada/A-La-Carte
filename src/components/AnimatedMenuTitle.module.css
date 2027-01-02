@@ -1,0 +1,23 @@
+/**
+ * Styles for À La Carte's animated menu title.
+ */
+
+.menuTitle {
+  color: #302820;
+  font-size: clamp(56px, 7vw, 88px);
+  line-height: 1.35;
+}
+
+.titleGraphic {
+  display: block;
+  width: 4.4em;
+  max-width: 100%;
+  height: 1.35em;
+  margin: 0 auto;
+}
+
+@media (max-width: 600px) {
+  .menuTitle {
+    font-size: 58px;
+  }
+}
