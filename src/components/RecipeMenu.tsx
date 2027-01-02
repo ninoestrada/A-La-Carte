@@ -28,6 +28,7 @@ import type { ReactNode } from "react";
 import { useHomepageAnimations } from "@/hooks/useHomepageAnimations";
 import { useRecipePaginationAnimations } from "@/hooks/useRecipePaginationAnimations";
 import { useRecipeSectionAnimations } from "@/hooks/useRecipeSectionAnimations";
+import { useRecipeViewAnimations } from "@/hooks/useRecipeViewAnimations";
 import { useSettledSearch } from "@/hooks/useSettledSearch";
 
 import type { RecipeCostEstimate } from "@/lib/pricing/types";
@@ -129,6 +130,11 @@ export default function RecipeMenu({
     Boolean(searchQuery),
   );
 
+  const animateViewChange = useRecipeViewAnimations(
+    menuRef,
+    Boolean(searchQuery),
+  );
+
   const isSearchSettled = useSettledSearch(searchQuery);
 
   /**
@@ -172,6 +178,19 @@ export default function RecipeMenu({
         ...previous,
         [sectionId]: nextPage,
       }));
+    });
+  }
+
+  /**
+   * Animates the recipes when switching between menu and gallery views.
+   *
+   * @param sectionId - The recipe section ID.
+   * @param currentView - The view currently being displayed.
+   * @param nextView - The view to display.
+   */
+  function changeView(sectionId: string, currentView: View, nextView: View) {
+    animateViewChange(sectionId, currentView, nextView, () => {
+      onSectionViewChange(sectionId, nextView);
     });
   }
 
@@ -295,7 +314,7 @@ export default function RecipeMenu({
                           aria-label={`${section.title}: Menu view`}
                           aria-pressed={sectionView === "menu"}
                           onClick={() =>
-                            onSectionViewChange(section.id, "menu")
+                            changeView(section.id, sectionView, "menu")
                           }
                         >
                           <IconList size={16} />
@@ -316,7 +335,7 @@ export default function RecipeMenu({
                           aria-label={`${section.title}: Gallery view`}
                           aria-pressed={sectionView === "gallery"}
                           onClick={() =>
-                            onSectionViewChange(section.id, "gallery")
+                            changeView(section.id, sectionView, "gallery")
                           }
                         >
                           <IconPhoto size={16} />
@@ -325,7 +344,7 @@ export default function RecipeMenu({
                     </Group>
                   </Group>
 
-                  <Box key={sectionView} className={classes.viewTransition}>
+                  <Box key={sectionView} data-recipe-view={sectionView}>
                     {section.recipes.length === 0 ? (
                       <Text
                         ta="center"
